@@ -1,0 +1,126 @@
+# Example job: the same MEA CO2 capture plant in Aspen HYSYS.
+# NOTE: the case file is not included in the public repository, because it is a modified copy of
+# AspenTech's example case. Point `case` below to your own copy of the MEA example, or start
+# from any_process_*.toml, which use the samples installed with Aspen.
+# Run it with:   python -m simauto run examples\mea_hysys.toml
+# Test names only (seconds):   python -m simauto check examples\mea_hysys.toml
+#
+# HYSYS addresses are short text, explained at the top of simauto/hysys.py. Text in [brackets] is
+# the unit HYSYS should report in, so no scale factor is needed for streams.
+
+[job]
+name       = "MEA capture - HYSYS - reboiler duty study"
+app        = "hysys"
+case       = "cases/MEA capture - HYSYS.hsc"
+output_dir = "runs"
+timeout_s  = 600
+visible    = true
+save_cases = false
+
+# ---------------------------------------------------------------- inputs
+# Units rule (same for inputs and outputs):  value in this file = value in HYSYS x scale.
+# The stripper is specified by its reboiler duty. Column spec goals are in kW inside HYSYS,
+# and this file uses MW, so scale = 0.001.
+[inputs.reboiler_duty]
+path  = "spec:Stripper/Duty"
+scale = 0.001
+unit  = "MW"
+min   = 120
+max   = 260
+
+# ---------------------------------------------------------------- outputs
+[outputs.qr]
+path  = "energy:QR[kW]"
+scale = 0.001
+unit  = "MW"
+
+[outputs.qc]
+path  = "energy:QC[kW]"
+scale = 0.001
+unit  = "MW"
+
+[outputs.t_reboiler]
+path = "stream:Bottom1.Temperature[C]"
+unit = "C"
+
+[outputs.reflux_ratio]
+path = "column:Stripper.reflux_ratio"
+
+[outputs.co2_in]
+path  = "stream:Flue Gas.compmassflow:CO2[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[outputs.co2_out]
+path  = "stream:Clean Gas.compmassflow:CO2[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[outputs.co2_product]
+path  = "stream:Distill8.compmassflow:CO2[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[outputs.wash_water]
+path  = "stream:Distilled water.MassFlow[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+# ---------------------------------------------------------------- derived results
+[derived.capture]
+formula = "100 * (co2_in - co2_out) / co2_in"
+unit    = "%"
+
+[derived.specific_duty]
+formula = "qr * 3.6 / co2_product"
+unit    = "GJ/t CO2"
+
+[derived.co2_balance]
+formula = "100 * (co2_in - co2_out - co2_product) / co2_in"
+unit    = "% of CO2 in"
+
+# ---------------------------------------------------------------- checks
+[[checks]]
+name    = "CO2 balance closes within 1 %"
+formula = "abs(co2_balance) < 1"
+
+[[checks]]
+name    = "capture is physical"
+formula = "0 < capture <= 100"
+
+[[checks]]
+name    = "reboiler temperature is normal for 30 wt% MEA"
+formula = "95 < t_reboiler < 125"
+
+[[checks]]
+name    = "reboiler duty in the case equals the duty asked for (catches unit mistakes)"
+formula = "abs(qr - reboiler_duty) < 0.01 * reboiler_duty"   # within 1 %; a unit mistake is a factor of 1000
+
+[[checks]]
+name    = "wash water is positive (condensate really exists)"
+formula = "wash_water > 0"
+
+# ---------------------------------------------------------------- known good results
+[reference]
+tolerance_pct = 0.5
+values."base case" = { qr = 164.88, capture = 90.02 }
+
+# ---------------------------------------------------------------- scenarios
+[[scenario]]
+name = "base case"
+
+[[scenario]]
+name = "lower duty"
+set  = { reboiler_duty = 160 }
+
+[[scenario]]
+name = "higher duty"
+set  = { reboiler_duty = 175 }
+
+[goal]
+input     = "reboiler_duty"
+output    = "capture"
+target    = 90.0
+tolerance = 0.05
+start     = [162, 168]
+max_iter  = 8

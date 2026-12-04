@@ -1,0 +1,124 @@
+# Example job: MEA CO2 capture plant in Aspen Plus.
+# NOTE: the case file is not included in the public repository, because it is a modified copy of
+# AspenTech's example case. Point `case` below to your own copy of the MEA example, or start
+# from any_process_*.toml, which use the samples installed with Aspen.
+# Run it with:   python -m simauto run examples\mea_aspenplus.toml
+# Test names only (seconds):   python -m simauto check examples\mea_aspenplus.toml
+#
+# Lines starting with # are comments. Paths in single quotes are taken literally, so the
+# backslashes in Aspen Plus tree paths need no escaping.
+
+[job]
+name       = "MEA capture - Aspen Plus - reboiler duty study"
+app        = "aspenplus"                            # "aspenplus" or "hysys"
+case       = "cases/MEA capture - Aspen Plus.bkp"   # relative to this file; the tool works on a copy
+output_dir = "runs"                                 # a time-stamped folder is created inside
+timeout_s  = 600                                    # stop any single run that takes longer than this
+visible    = true                                   # show Aspen Plus while it works
+save_cases = false                                  # true = keep a solved .bkp for every scenario
+
+# ---------------------------------------------------------------- inputs (what the tool may change)
+# Units rule (same for inputs and outputs):  value in this file = value in Aspen Plus x scale.
+# QN is stored in kJ/hr, and 1 MW = 3.6e6 kJ/hr, so scale = 1/3.6e6 (a short formula is allowed).
+# min / max: a scenario value outside this range is refused before anything runs (typo guard).
+[inputs.reboiler_duty]
+path  = '\Data\Blocks\STRIPPER\Input\QN'
+scale = "1/3.6e6"
+unit  = "MW"
+min   = 120
+max   = 260
+
+# ---------------------------------------------------------------- outputs (what the tool reads)
+[outputs.qr]
+path  = '\Data\Blocks\STRIPPER\Output\REB_DUTY'   # cal/sec in this file
+scale = 4.184e-6                                   # cal/s -> MW
+unit  = "MW"
+
+[outputs.qc]
+path  = '\Data\Blocks\STRIPPER\Output\COND_DUTY'
+scale = -4.184e-6                                  # condenser duty is negative (heat removed)
+unit  = "MW"
+
+[outputs.t_reboiler]
+path = '\Data\Blocks\STRIPPER\Output\BOTTOM_TEMP'
+unit = "C"
+
+# In the electrolyte model CO2 is carried as CO2 plus three ions, so the total is a sum.
+# MOLEFLOW is in kmol/hr; x 44.01 kg/kmol / 1000 = t/h of CO2.
+[outputs.co2_in]
+path  = ['\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\MEACOO-',
+         '\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\CO3-2']
+scale = 0.04401
+unit  = "t/h"
+
+[outputs.co2_out]
+path  = ['\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\MEACOO-',
+         '\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\CO3-2']
+scale = 0.04401
+unit  = "t/h"
+
+[outputs.co2_product]
+path  = ['\Data\Streams\CO2\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\MEACOO-',
+         '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\CO3-2']
+scale = 0.04401
+unit  = "t/h"
+
+# ---------------------------------------------------------------- derived results (formulas)
+[derived.capture]
+formula = "100 * (co2_in - co2_out) / co2_in"
+unit    = "%"
+
+[derived.specific_duty]
+formula = "qr * 3.6 / co2_product"          # MW x 3.6 = GJ/h, divided by t/h
+unit    = "GJ/t CO2"
+
+[derived.co2_balance]
+formula = "100 * (co2_in - co2_out - co2_product) / co2_in"
+unit    = "% of CO2 in"
+
+# ---------------------------------------------------------------- checks (all must be true)
+[[checks]]
+name    = "CO2 balance closes within 1 %"
+formula = "abs(co2_balance) < 1"
+
+[[checks]]
+name    = "capture is physical"
+formula = "0 < capture <= 100"
+
+[[checks]]
+name    = "reboiler temperature is normal for 30 wt% MEA"
+formula = "95 < t_reboiler < 125"
+
+[[checks]]
+name    = "reboiler duty in the case matches the duty asked for (catches unit mistakes)"
+formula = "abs(qr - reboiler_duty) < 0.01 * reboiler_duty"   # within 1 %; a unit mistake is a factor of 1000
+
+# ---------------------------------------------------------------- known good results (regression test)
+# If a later Aspen version, a colleague's edit or a changed property setting moves these numbers by
+# more than the tolerance, the base case is marked FAIL.
+[reference]
+tolerance_pct = 0.5
+values."base case" = { qr = 169.57, capture = 89.98 }
+
+# ---------------------------------------------------------------- scenarios
+# Inputs a scenario does not mention go back to their base-case value before each run.
+[[scenario]]
+name = "base case"
+
+[[scenario]]
+name = "lower duty"
+set  = { reboiler_duty = 160 }
+
+[[scenario]]
+name = "higher duty"
+set  = { reboiler_duty = 180 }
+
+# ---------------------------------------------------------------- goal seek (optional)
+# Find the reboiler duty that gives exactly 90 % capture.
+[goal]
+input     = "reboiler_duty"
+output    = "capture"
+target    = 90.0
+tolerance = 0.05
+start     = [165, 175]
+max_iter  = 8

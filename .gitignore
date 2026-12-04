@@ -1,0 +1,10 @@
+# results of runs (each run makes a time-stamped folder)
+runs/
+# case files: AspenTech's example cases (and copies of them) are not redistributed
+*.bkp
+*.apw
+*.hsc
+*.bk0
+*.his
+__pycache__/
+*.pyc

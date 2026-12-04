@@ -1,0 +1,666 @@
+# =====================================================================================
+# simauto job file, written by:  python -m simauto new hysys "Ammonia Synthesis.hsc"
+#
+# HOW TO USE THIS FILE (no programming needed)
+#   1. Inputs (what may change): lines start with "#". Remove the "#" in front of an
+#      [inputs.xxx] block AND its lines to let scenarios change that value.
+#   2. Scenarios (what to run): type your numbers where you see  <-- YOUR NUMBER
+#   3. Checks (what a good result looks like): edit the limits, or add your own rules.
+#   4. Test the file in seconds:   python -m simauto check  "ammonia.toml"
+#      Then run it:                python -m simauto run    "ammonia.toml"
+#
+# UNITS: every value is in the unit the simulator uses, written next to it, so the file
+# is correct as it is. Rule if you change units:
+#        value in this file = value in the simulator x scale
+# =====================================================================================
+
+[job]
+name       = "Ammonia Synthesis - study"
+app        = "hysys"
+case       = "C:/Program Files/AspenTech/Aspen HYSYS V15.0/Samples/Ammonia Synthesis.hsc"       # your case file; the tool works on a copy, never on this file
+output_dir = "runs"              # results go to runs\<date time> <name>\
+timeout_s  = 900                 # stop a single run that takes longer (seconds)
+visible    = true                # show the simulator while it works
+save_cases = false               # true = keep a solved case file for every scenario
+
+# -------------------------------------------------------------------------------------
+# INPUTS: values the scenarios may change. Found in your case: 24.
+# HYSYS note: column spec goals ('HYSYS SI') use kW, kPa, C, kgmole/s.
+# Remove the "#" at the start of the 5 lines of each one you want to use, then set
+# min and max to the range you consider sensible (a typo outside it is refused).
+# -------------------------------------------------------------------------------------
+# [inputs.s5_temperature]                 # stream 5, now 200 C
+# path = 'stream:5.Temperature[C]'
+# unit = "C"
+# min  = 200     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 200     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s5_pressure]                 # stream 5, now 15000 kPa
+# path = 'stream:5.Pressure[kPa]'
+# unit = "kPa"
+# min  = 15000     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15000     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s5_molarflow]                 # stream 5, now 14098.6 kgmole/h
+# path = 'stream:5.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+# min  = 14098.6     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 14098.6     # <-- YOUR NUMBER (highest value you allow)
+[inputs.s1_temperature]                 # stream 1, now 270 C
+path = 'stream:1.Temperature[C]'
+unit = "C"
+min  = 200
+max  = 350
+# [inputs.s7_molarflow]                 # stream 7, now 18.8073 kgmole/h
+# path = 'stream:7.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+# min  = 18.8073     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 18.8073     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s10_molarflow]                 # stream 10, now 26.9057 kgmole/h
+# path = 'stream:10.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+# min  = 26.9057     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 26.9057     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s13_temperature]                 # stream 13, now 34.9761 C
+# path = 'stream:13.Temperature[C]'
+# unit = "C"
+# min  = 34.9761     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 34.9761     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s17_molarflow]                 # stream 17, now 359.733 kgmole/h
+# path = 'stream:17.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+# min  = 359.733     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 359.733     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s18_pressure]                 # stream 18, now 15045.5 kPa
+# path = 'stream:18.Pressure[kPa]'
+# unit = "kPa"
+# min  = 15045.5     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15045.5     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s20_temperature]                 # stream 20, now -39.951 C
+# path = 'stream:20.Temperature[C]'
+# unit = "C"
+# min  = -39.951     # <-- YOUR NUMBER (lowest value you allow)
+# max  = -39.951     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s23_temperature]                 # stream 23, now -39.951 C
+# path = 'stream:23.Temperature[C]'
+# unit = "C"
+# min  = -39.951     # <-- YOUR NUMBER (lowest value you allow)
+# max  = -39.951     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s23_pressure]                 # stream 23, now 15015.1 kPa
+# path = 'stream:23.Pressure[kPa]'
+# unit = "kPa"
+# min  = 15015.1     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15015.1     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s23_molarflow]                 # stream 23, now 35941.4 kgmole/h
+# path = 'stream:23.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+# min  = 35941.4     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 35941.4     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s24_temperature]                 # stream 24, now 25 C
+# path = 'stream:24.Temperature[C]'
+# unit = "C"
+# min  = 25     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 25     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.s28_pressure]                 # stream 28, now 14500 kPa
+# path = 'stream:28.Pressure[kPa]'
+# unit = "kPa"
+# min  = 14500     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 14500     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.pfr_100_pressuredrop]                 # pfreactorop PFR-100, now 15 kPa
+# path = 'op:PFR-100.PressureDrop[kPa]'
+# unit = "kPa"
+# min  = 15     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.pfr_101_pressuredrop]                 # pfreactorop PFR-101, now 15 kPa
+# path = 'op:PFR-101.PressureDrop[kPa]'
+# unit = "kPa"
+# min  = 15     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.pfr_102_pressuredrop]                 # pfreactorop PFR-102, now 15 kPa
+# path = 'op:PFR-102.PressureDrop[kPa]'
+# unit = "kPa"
+# min  = 15     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.e_101_pressuredrop]                 # coolerop E-101, now 14.5301 kPa
+# path = 'op:E-101.PressureDrop[kPa]'
+# unit = "kPa"
+# min  = 14.5301     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 14.5301     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.e_101_producttemperature]                 # coolerop E-101, now 34.9761 C
+# path = 'op:E-101.ProductTemperature[C]'
+# unit = "C"
+# min  = 34.9761     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 34.9761     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.e_103_pressuredrop]                 # coolerop E-103, now 15.2436 kPa
+# path = 'op:E-103.PressureDrop[kPa]'
+# unit = "kPa"
+# min  = 15.2436     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15.2436     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.e_103_producttemperature]                 # coolerop E-103, now -39.951 C
+# path = 'op:E-103.ProductTemperature[C]'
+# unit = "C"
+# min  = -39.951     # <-- YOUR NUMBER (lowest value you allow)
+# max  = -39.951     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.vlv_102_productpressure]                 # valveop VLV-102, now 14500 kPa
+# path = 'op:VLV-102.ProductPressure[kPa]'
+# unit = "kPa"
+# min  = 14500     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 14500     # <-- YOUR NUMBER (highest value you allow)
+# [inputs.k_100_productpressure]                 # compressor K-100, now 15045.5 kPa
+# path = 'op:K-100.ProductPressure[kPa]'
+# unit = "kPa"
+# min  = 15045.5     # <-- YOUR NUMBER (lowest value you allow)
+# max  = 15045.5     # <-- YOUR NUMBER (highest value you allow)
+
+# -------------------------------------------------------------------------------------
+# OUTPUTS: results read after every run. Delete the ones you do not need.
+# -------------------------------------------------------------------------------------
+# [outputs.s5_massflow]                 # stream 5, base case 126482 kg/h
+# path = 'stream:5.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s1_pressure]                 # stream 1, base case 15000 kPa
+# path = 'stream:1.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s1_massflow]                 # stream 1, base case 620019 kg/h
+# path = 'stream:1.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s1_molarflow]                 # stream 1, base case 49994.3 kgmole/h
+# path = 'stream:1.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s4_temperature]                 # stream 4, base case 393.168 C
+# path = 'stream:4.Temperature[C]'
+# unit = "C"
+
+# [outputs.s4_pressure]                 # stream 4, base case 14985 kPa
+# path = 'stream:4.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s4_massflow]                 # stream 4, base case 620017 kg/h
+# path = 'stream:4.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s4_molarflow]                 # stream 4, base case 45927.2 kgmole/h
+# path = 'stream:4.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s7_temperature]                 # stream 7, base case 25 C
+# path = 'stream:7.Temperature[C]'
+# unit = "C"
+
+# [outputs.s7_pressure]                 # stream 7, base case 15000 kPa
+# path = 'stream:7.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s7_massflow]                 # stream 7, base case 258.586 kg/h
+# path = 'stream:7.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s8_temperature]                 # stream 8, base case 393.027 C
+# path = 'stream:8.Temperature[C]'
+# unit = "C"
+
+# [outputs.s8_pressure]                 # stream 8, base case 14985 kPa
+# path = 'stream:8.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s8_massflow]                 # stream 8, base case 620276 kg/h
+# path = 'stream:8.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s8_molarflow]                 # stream 8, base case 45946 kgmole/h
+# path = 'stream:8.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s10_temperature]                 # stream 10, base case 25 C
+# path = 'stream:10.Temperature[C]'
+# unit = "C"
+
+# [outputs.s10_pressure]                 # stream 10, base case 15000 kPa
+# path = 'stream:10.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s10_massflow]                 # stream 10, base case 369.932 kg/h
+# path = 'stream:10.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s11_temperature]                 # stream 11, base case 392.987 C
+# path = 'stream:11.Temperature[C]'
+# unit = "C"
+
+# [outputs.s11_pressure]                 # stream 11, base case 14970 kPa
+# path = 'stream:11.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s11_massflow]                 # stream 11, base case 620646 kg/h
+# path = 'stream:11.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s11_molarflow]                 # stream 11, base case 45967.7 kgmole/h
+# path = 'stream:11.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s12_temperature]                 # stream 12, base case 393.077 C
+# path = 'stream:12.Temperature[C]'
+# unit = "C"
+
+# [outputs.s12_pressure]                 # stream 12, base case 14955 kPa
+# path = 'stream:12.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s12_massflow]                 # stream 12, base case 620646 kg/h
+# path = 'stream:12.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s12_molarflow]                 # stream 12, base case 45964.7 kgmole/h
+# path = 'stream:12.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s13_pressure]                 # stream 13, base case 14940.5 kPa
+# path = 'stream:13.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s13_massflow]                 # stream 13, base case 620646 kg/h
+# path = 'stream:13.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s13_molarflow]                 # stream 13, base case 45964.7 kgmole/h
+# path = 'stream:13.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s14_temperature]                 # stream 14, base case 34.9761 C
+# path = 'stream:14.Temperature[C]'
+# unit = "C"
+
+# [outputs.s14_pressure]                 # stream 14, base case 14940.5 kPa
+# path = 'stream:14.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s14_massflow]                 # stream 14, base case 0 kg/h
+# path = 'stream:14.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s14_molarflow]                 # stream 14, base case 0 kgmole/h
+# path = 'stream:14.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s15_temperature]                 # stream 15, base case 34.9761 C
+# path = 'stream:15.Temperature[C]'
+# unit = "C"
+
+# [outputs.s15_pressure]                 # stream 15, base case 14940.5 kPa
+# path = 'stream:15.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s15_massflow]                 # stream 15, base case 620646 kg/h
+# path = 'stream:15.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s15_molarflow]                 # stream 15, base case 45964.7 kgmole/h
+# path = 'stream:15.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s17_temperature]                 # stream 17, base case 34.9761 C
+# path = 'stream:17.Temperature[C]'
+# unit = "C"
+
+# [outputs.s17_pressure]                 # stream 17, base case 14940.5 kPa
+# path = 'stream:17.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s17_massflow]                 # stream 17, base case 4857.35 kg/h
+# path = 'stream:17.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s18_temperature]                 # stream 18, base case 35.7386 C
+# path = 'stream:18.Temperature[C]'
+# unit = "C"
+
+# [outputs.s18_massflow]                 # stream 18, base case 615789 kg/h
+# path = 'stream:18.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s18_molarflow]                 # stream 18, base case 45605 kgmole/h
+# path = 'stream:18.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s19_temperature]                 # stream 19, base case 0.921855 C
+# path = 'stream:19.Temperature[C]'
+# unit = "C"
+
+# [outputs.s19_pressure]                 # stream 19, base case 15030.4 kPa
+# path = 'stream:19.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s19_massflow]                 # stream 19, base case 615789 kg/h
+# path = 'stream:19.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s19_molarflow]                 # stream 19, base case 45605 kgmole/h
+# path = 'stream:19.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s20_pressure]                 # stream 20, base case 15015.1 kPa
+# path = 'stream:20.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s20_massflow]                 # stream 20, base case 615789 kg/h
+# path = 'stream:20.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s20_molarflow]                 # stream 20, base case 45605 kgmole/h
+# path = 'stream:20.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s21_temperature]                 # stream 21, base case -39.951 C
+# path = 'stream:21.Temperature[C]'
+# unit = "C"
+
+# [outputs.s21_pressure]                 # stream 21, base case 15015.1 kPa
+# path = 'stream:21.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s21_massflow]                 # stream 21, base case 73176.1 kg/h
+# path = 'stream:21.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s21_molarflow]                 # stream 21, base case 4233.72 kgmole/h
+# path = 'stream:21.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s22_temperature]                 # stream 22, base case -39.951 C
+# path = 'stream:22.Temperature[C]'
+# unit = "C"
+
+# [outputs.s22_pressure]                 # stream 22, base case 15015.1 kPa
+# path = 'stream:22.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s22_massflow]                 # stream 22, base case 542612 kg/h
+# path = 'stream:22.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s22_molarflow]                 # stream 22, base case 41371.3 kgmole/h
+# path = 'stream:22.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s23_massflow]                 # stream 23, base case 494166 kg/h
+# path = 'stream:23.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s24_pressure]                 # stream 24, base case 15000 kPa
+# path = 'stream:24.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s24_massflow]                 # stream 24, base case 494166 kg/h
+# path = 'stream:24.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s24_molarflow]                 # stream 24, base case 35941.4 kgmole/h
+# path = 'stream:24.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s25_temperature]                 # stream 25, base case 68.7039 C
+# path = 'stream:25.Temperature[C]'
+# unit = "C"
+
+# [outputs.s25_pressure]                 # stream 25, base case 15000 kPa
+# path = 'stream:25.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s25_massflow]                 # stream 25, base case 620019 kg/h
+# path = 'stream:25.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s25_molarflow]                 # stream 25, base case 49994.3 kgmole/h
+# path = 'stream:25.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s26_temperature]                 # stream 26, base case 24.9862 C
+# path = 'stream:26.Temperature[C]'
+# unit = "C"
+
+# [outputs.s26_pressure]                 # stream 26, base case 14985 kPa
+# path = 'stream:26.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s26_massflow]                 # stream 26, base case 258.586 kg/h
+# path = 'stream:26.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s26_molarflow]                 # stream 26, base case 18.8073 kgmole/h
+# path = 'stream:26.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s27_temperature]                 # stream 27, base case 24.9725 C
+# path = 'stream:27.Temperature[C]'
+# unit = "C"
+
+# [outputs.s27_pressure]                 # stream 27, base case 14970 kPa
+# path = 'stream:27.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s27_massflow]                 # stream 27, base case 369.932 kg/h
+# path = 'stream:27.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s27_molarflow]                 # stream 27, base case 26.9057 kgmole/h
+# path = 'stream:27.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s28_temperature]                 # stream 28, base case 34.4297 C
+# path = 'stream:28.Temperature[C]'
+# unit = "C"
+
+# [outputs.s28_massflow]                 # stream 28, base case 4857.35 kg/h
+# path = 'stream:28.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s28_molarflow]                 # stream 28, base case 359.733 kgmole/h
+# path = 'stream:28.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s16_temperature]                 # stream 16, base case 34.9761 C
+# path = 'stream:16.Temperature[C]'
+# unit = "C"
+
+# [outputs.s16_pressure]                 # stream 16, base case 14940.5 kPa
+# path = 'stream:16.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s16_massflow]                 # stream 16, base case 615789 kg/h
+# path = 'stream:16.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s16_molarflow]                 # stream 16, base case 45605 kgmole/h
+# path = 'stream:16.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s29_temperature]                 # stream 29, base case 25 C
+# path = 'stream:29.Temperature[C]'
+# unit = "C"
+
+# [outputs.s29_pressure]                 # stream 29, base case 15000 kPa
+# path = 'stream:29.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s29_massflow]                 # stream 29, base case 493538 kg/h
+# path = 'stream:29.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s29_molarflow]                 # stream 29, base case 35895.7 kgmole/h
+# path = 'stream:29.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s2_temperature]                 # stream 2, base case 393.188 C
+# path = 'stream:2.Temperature[C]'
+# unit = "C"
+
+# [outputs.s2_pressure]                 # stream 2, base case 14970 kPa
+# path = 'stream:2.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s2_massflow]                 # stream 2, base case 620276 kg/h
+# path = 'stream:2.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s2_molarflow]                 # stream 2, base case 45940.8 kgmole/h
+# path = 'stream:2.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+# [outputs.s30_temperature]                 # stream 30, base case 194.08 C
+# path = 'stream:30.Temperature[C]'
+# unit = "C"
+
+# [outputs.s30_pressure]                 # stream 30, base case 14955 kPa
+# path = 'stream:30.Pressure[kPa]'
+# unit = "kPa"
+
+# [outputs.s30_massflow]                 # stream 30, base case 620646 kg/h
+# path = 'stream:30.MassFlow[kg/h]'
+# unit = "kg/h"
+
+# [outputs.s30_molarflow]                 # stream 30, base case 45964.7 kgmole/h
+# path = 'stream:30.MolarFlow[kgmole/h]'
+# unit = "kgmole/h"
+
+[outputs.q_100_duty]                 # energy stream Q-100, base case 293.335 kW
+path = 'energy:Q-100[kW]'
+unit = "kW"
+
+[outputs.q_101_duty]                 # energy stream Q-101, base case 72503 kW
+path = 'energy:Q-101[kW]'
+unit = "kW"
+
+[outputs.q_102_duty]                 # energy stream Q-102, base case 31628 kW
+path = 'energy:Q-102[kW]'
+unit = "kW"
+
+[outputs.e_101_duty]                 # coolerop E-101, base case 72503 kW
+path = 'op:E-101.Duty[kW]'
+unit = "kW"
+
+[outputs.e_101_productpressure]                 # coolerop E-101, base case 14940.5 kPa
+path = 'op:E-101.ProductPressure[kPa]'
+unit = "kPa"
+
+[outputs.e_102_duty]                 # heatexop E-102, base case 23674.8 kW
+path = 'op:E-102.Duty[kW]'
+unit = "kW"
+
+[outputs.e_103_duty]                 # coolerop E-103, base case 31628 kW
+path = 'op:E-103.Duty[kW]'
+unit = "kW"
+
+[outputs.e_103_productpressure]                 # coolerop E-103, base case 15015.1 kPa
+path = 'op:E-103.ProductPressure[kPa]'
+unit = "kPa"
+
+[outputs.vlv_100_pressuredrop]                 # valveop VLV-100, base case 15 kPa
+path = 'op:VLV-100.PressureDrop[kPa]'
+unit = "kPa"
+
+[outputs.vlv_100_productpressure]                 # valveop VLV-100, base case 14985 kPa
+path = 'op:VLV-100.ProductPressure[kPa]'
+unit = "kPa"
+
+[outputs.vlv_100_producttemperature]                 # valveop VLV-100, base case 24.9862 C
+path = 'op:VLV-100.ProductTemperature[C]'
+unit = "C"
+
+[outputs.vlv_100_volume]                 # valveop VLV-100, base case 0 m3
+path = 'op:VLV-100.Volume[m3]'
+unit = "m3"
+
+[outputs.vlv_101_pressuredrop]                 # valveop VLV-101, base case 30 kPa
+path = 'op:VLV-101.PressureDrop[kPa]'
+unit = "kPa"
+
+[outputs.vlv_101_productpressure]                 # valveop VLV-101, base case 14970 kPa
+path = 'op:VLV-101.ProductPressure[kPa]'
+unit = "kPa"
+
+[outputs.vlv_101_producttemperature]                 # valveop VLV-101, base case 24.9725 C
+path = 'op:VLV-101.ProductTemperature[C]'
+unit = "C"
+
+[outputs.vlv_101_volume]                 # valveop VLV-101, base case 0 m3
+path = 'op:VLV-101.Volume[m3]'
+unit = "m3"
+
+[outputs.vlv_102_pressuredrop]                 # valveop VLV-102, base case 440.516 kPa
+path = 'op:VLV-102.PressureDrop[kPa]'
+unit = "kPa"
+
+[outputs.vlv_102_producttemperature]                 # valveop VLV-102, base case 34.4297 C
+path = 'op:VLV-102.ProductTemperature[C]'
+unit = "C"
+
+[outputs.vlv_102_volume]                 # valveop VLV-102, base case 0 m3
+path = 'op:VLV-102.Volume[m3]'
+unit = "m3"
+
+[outputs.e_104_duty]                 # heatexop E-104, base case 94229.9 kW
+path = 'op:E-104.Duty[kW]'
+unit = "kW"
+
+[outputs.k_100_deltap]                 # compressor K-100, base case 104.961 kPa
+path = 'op:K-100.DeltaP[kPa]'
+unit = "kPa"
+
+[outputs.k_100_energy]                 # compressor K-100, base case 293.335 kW
+path = 'op:K-100.Energy[kW]'
+unit = "kW"
+
+[outputs.k_100_producttemperature]                 # compressor K-100, base case 35.7386 C
+path = 'op:K-100.ProductTemperature[C]'
+unit = "C"
+
+
+# -------------------------------------------------------------------------------------
+# DERIVED RESULTS (optional): formulas using the names above.
+# -------------------------------------------------------------------------------------
+# [derived.my_result]
+# formula = "100 * (out_a - out_b) / out_a"     # <-- YOUR FORMULA
+# unit    = "%"
+
+# -------------------------------------------------------------------------------------
+# CHECKS: rules every run must pass. Solver convergence, inputs applied and
+# no empty results are always checked. Add your own physics here.
+# -------------------------------------------------------------------------------------
+# [[checks]]
+# name    = "result stays in a sensible range"
+# formula = "0 < q_100_duty < 1e9"     # <-- YOUR LIMITS
+
+# -------------------------------------------------------------------------------------
+# REFERENCE (optional): known good results of the base case. Fills in after your
+# first run: copy numbers from results.xlsx. Any later drift beyond tolerance = FAIL.
+# -------------------------------------------------------------------------------------
+# [reference]
+# tolerance_pct = 0.5
+# values."base case" = { q_100_duty = 0.0 }     # <-- YOUR NUMBER
+
+# -------------------------------------------------------------------------------------
+# SCENARIOS: one block per run. Inputs not mentioned keep their base-case value.
+# -------------------------------------------------------------------------------------
+[[scenario]]
+name = "base case"          # runs the case as it is: a good first test
+
+# [[scenario]]
+# name = "my first change"
+# set  = { input_name = 0.0 }       # <-- YOUR NUMBER, using a name from [inputs]
+
+# Or many values of one input:
+[sweep]
+input  = "s1_temperature"
+values = [250, 270, 290]            # <-- YOUR NUMBERS
+
+# Or let the tool find the input value that reaches a target:
+# [goal]
+# input     = "input_name"
+# output    = "output_name"
+# target    = 0.0                     # <-- YOUR TARGET
+# tolerance = 0.01
+# start     = [0.0, 0.0]              # <-- two first guesses
+# max_iter  = 10
