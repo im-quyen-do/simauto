@@ -9,11 +9,12 @@ start of every row.
 It was built for one job: comparing the two programs on the same plant, and finding the reboiler
 duty that captures 90 % of the CO2. Tested on Aspen Plus V15 and Aspen HYSYS V15.
 
-Version 2.1 follows what published Python-Aspen work does well, and adds what most of it lacks
-(see [How it compares with common practice](#how-it-compares-with-common-practice)): it holds the
-solvent at 30 wt% MEA in every run, like a design spec, retries a failed run from a clean start,
-checks the units stored in the case, separates Aspen warnings from errors, and compares every run
-with published benchmarks for MEA capture.
+Each run is checked against two kinds of standard. Its own checks decide PASS or FAIL: the solver
+converged, every value stuck, the CO2 balance closes, the solvent stays at 30 wt% MEA. Published MEA
+plants give a second standard: when a run is far from them, the tool writes a NOTE with the source.
+The design follows published Python-Aspen practice where that practice is sound, and goes further
+where most public scripts check little (see
+[How it compares with common practice](#how-it-compares-with-common-practice)).
 
 ## What you get from one command
 
@@ -54,7 +55,9 @@ top, so a result never loses track of the plant that produced it.
 Open `examples\ccs_aspenplus.toml` or `examples\ccs_hysys.toml` in Notepad or VS Code. Both have the
 same five sections, in this order.
 
-**1. MODEL: checked, never changed.** The property package and the components. They decide how
+### 1. MODEL: checked, never changed
+
+The property package and the components. They decide how
 strongly the amine holds CO2, so they drive every number. You choose them in Aspen, not here. If the
 case uses something else, the tool stops before the first run.
 
@@ -64,7 +67,9 @@ property_package = "ENRTL-RK"
 components       = ["MEA", "H2O", "CO2", "N2", "O2"]
 ```
 
-**2. PLANT: every design value, in plain units.** This is the part you edit to change the plant.
+### 2. PLANT: every design value, in plain units
+
+This is the part you edit to change the plant.
 
 ```toml
 [plant]
@@ -100,7 +105,9 @@ job and tells you where to fix it in HYSYS:
     MAKEUP-100 > Parameters > Total flow (AspenTech's file has 1903 t/h), or change the number in [plant]
 ```
 
-**3. STUDY: what to run.** Single scenarios, a sweep over one value, or a goal. A scenario names only
+### 3. STUDY: what to run
+
+Single scenarios, a sweep over one value, or a goal. A scenario names only
 what it changes; everything else stays as in section 2.
 
 ```toml
@@ -123,14 +130,18 @@ equals    = 30.0
 A hold does what a design spec does inside Aspen Plus, but from Python and visible in the log. A
 goal can also change other plant values for the whole search with `with = { ... }`.
 
-**4. RESULTS, CHECKS and BENCHMARKS.** The results are the numbers a CCS engineer looks at: capture
+### 4. RESULTS, CHECKS and BENCHMARKS
+
+The results are the numbers a CCS engineer looks at: capture
 rate, reboiler duty, specific reboiler duty (GJ per tonne CO2), lean and rich loading, solvent
 strength, CO2 purity, condenser duty, reboiler temperature. They have the same names in both files,
 so the two tables line up column by column. The checks are rules every run must pass, such as "the
 CO2 balance closes within 1 %". The benchmarks compare each run with published values and write a
 NOTE, with the source, when the plant is outside them. A benchmark never fails a run.
 
-**5. WHERE: where each plant value lives inside the program.** One entry per plant line, with the
+### 5. WHERE: where each plant value lives inside the program
+
+One entry per plant line, with the
 Aspen Plus tree path or HYSYS address, the unit conversion, the allowed range and, for Aspen Plus,
 the unit the case must store it in (`case_unit`). You only touch this section to add a new plant
 value.
@@ -160,7 +171,7 @@ this folder (the one that contains `simauto` and this README).
 
 ## Running the two examples
 
-**Aspen Plus** starts from AspenTech's own example, installed with Aspen Plus V15:
+Aspen Plus starts from AspenTech's own example, installed with Aspen Plus V15:
 
 ```
 C:\Program Files\AspenTech\Aspen Plus V15.0\GUI\Examples\Carbon Capture\Industrial Scale\
@@ -171,7 +182,7 @@ Section 2 of `ccs_aspenplus.toml` turns it into the common plant (25 m stripper 
 35 C, reflux ratio 0.25 instead of a distillate rate, 30 wt% MEA). You don't change anything by hand.
 If your Aspen is installed elsewhere, edit `case =` in `[job]`.
 
-**HYSYS** starts from AspenTech's HYSYS example
+HYSYS starts from AspenTech's HYSYS example
 (`...\Aspen HYSYS V15.0\Samples\Sustainability\Carbon Capture\CO2 capture from natural gas power
 plant using MEA.hsc`). Make these changes once in HYSYS and save it as
 `examples\cases\MEA capture - HYSYS.hsc`:
@@ -208,10 +219,6 @@ Every run holds the solvent at 30.0 +/- 0.1 wt% MEA (in Aspen Plus through `[[ho
 runs each) and carries the three benchmark NOTEs described below. Both programs need about the same
 heat for 90 % capture: Aspen Plus 3 % more than HYSYS.
 
-Version 2.0 did not hold the solvent in Aspen Plus. Its 160 and 180 MW runs failed the 30 wt% check
-(31.7 and 28.7 wt%), and the drift made capture look almost independent of heat (89.8 % to 90.1 %).
-With the solvent held, Aspen Plus responds to heat like HYSYS does (87.8 % to 92.1 %).
-
 ## What happens in a run
 
 1. The job file is read and tested before any program opens: every plant value has a WHERE entry,
@@ -236,20 +243,20 @@ With the solvent held, Aspen Plus responds to heat like HYSYS does (87.8 % to 92
 
 A run is FAIL if any of these is true:
 
-- **The solver did not converge.** Aspen Plus: the run status (UOSSTAT, CVSTAT) reports errors,
-  is missing (the run did not complete), or the run messages list a block "completed with errors".
-  Status 1 with warnings only is logged with Aspen's own message and does not fail the run, because
-  the result checks below still apply. Status 1 is not always harmless: in testing, Aspen gave
-  status 1 while its messages listed a pump and the stripper "completed with errors", so the message
-  text decides. HYSYS: a column did not converge, or the solver was still busy when the time limit
-  ran out.
-- **A plant value did not stick.** Every value is read back after it is written.
-- **A result is empty.** HYSYS reports "not calculated" as -32767; the tool turns that into an empty
+- The solver did not converge. In Aspen Plus, this means the run status (UOSSTAT, CVSTAT) reports
+  errors or is missing because the run did not complete, or the run messages list a block "completed
+  with errors". A status of 1 with warnings only is logged with Aspen's own message and does not
+  fail the run, since the result checks still apply. The message text decides, because Aspen can
+  report status 1 while listing a pump and the stripper as "completed with errors"; this happened in
+  testing. In HYSYS, it means a column did not converge, or the solver was still busy when the time
+  limit ran out.
+- A plant value did not stick. Every value is read back after it is written.
+- A result is empty. HYSYS reports "not calculated" as -32767, and the tool turns that into an empty
   cell, never a number.
-- **A check is false**, for example the CO2 balance does not close or the reboiler duty in the case
-  differs from the duty asked for. That last one catches unit mistakes: a factor of 1000 between kW
+- A check is false, for example the CO2 balance does not close, or the reboiler duty in the case
+  differs from the duty asked for. The duty check catches unit mistakes: a factor of 1000 between kW
   and MW cannot pass.
-- **The base case moved.** `[reference]` holds known good numbers. If a new Aspen version or an edit
+- The base case moved. `[reference]` holds known good numbers, and if a new Aspen version or an edit
   shifts them by more than the tolerance, the base case fails.
 
 ## Units
@@ -272,20 +279,25 @@ their unit in square brackets, so HYSYS converts for you.
 
 ## Three things this tool makes visible
 
-**Solvent strength drifts in Aspen Plus, so the tool holds it.** AspenTech's MAKEUP block holds the
-fraction of free (unreacted) MEA, not total MEA. When the reboiler duty changes, the solvent quietly
-becomes stronger or weaker than 30 wt%: with a fixed 0.1916, 160 MW gives 31.7 wt% and 180 MW gives
-28.7 wt%. The stronger solvent hides most of the effect of less heat, so capture hardly moves
-(89.8 % to 90.1 %). Published Aspen Plus MEA models avoid this with design specs on the makeup. The
-`[[hold]]` in `ccs_aspenplus.toml` does the same from Python: in every run it adjusts the makeup until
-the solvent is 30.0 +/- 0.1 wt%, and the log shows each step.
+### Solvent strength drifts in Aspen Plus, so the tool holds it
 
-**The HYSYS reflux ratio is not the one you set.** In the rate-based stripper the reflux ratio
-specification is not active, so HYSYS settles at about 0.72 instead of 0.25. The result
-`reflux_ratio_actual` reports it on every run.
+AspenTech's MAKEUP block fixes the fraction of free (unreacted) MEA, not total MEA. When the
+reboiler duty changes, the solvent becomes stronger or weaker than 30 wt% without any message: with
+the free fraction fixed at 0.1916, 160 MW gives 31.7 wt% and 180 MW gives 28.7 wt%. The stronger
+solvent hides most of the effect of less heat, so capture hardly moves (89.8 % to 90.1 %). Published
+Aspen Plus MEA models avoid this with design specs on the makeup. The `[[hold]]` in
+`ccs_aspenplus.toml` does the same from Python. In every run it adjusts the makeup until the solvent
+is 30.0 +/- 0.1 wt%, and the log shows each step. With the solvent held, capture follows the heat
+input (87.8 % at 160 MW, 92.1 % at 180 MW), as it does in HYSYS.
 
-**The plant is far from published practice, and the benchmarks say so.** Every run passes its
-checks, yet each one carries three NOTEs. The next section explains why.
+### The HYSYS reflux ratio differs from the one you set
+
+In the rate-based stripper the reflux ratio specification is not active, so HYSYS settles at about
+0.72 instead of 0.25. The result `reflux_ratio_actual` reports it on every run.
+
+### The plant is far from published practice
+
+Every run passes its checks, yet each one carries three NOTEs, for the reasons below.
 
 ## What the benchmarks say about this plant
 
@@ -300,38 +312,54 @@ CO2 at about 90 % capture, with lean loading near 0.26 mol/mol and the reboiler 
 
 The example plant runs its stripper at 1 bar, as in AspenTech's example files. Both programs then
 need 5.6 to 5.8 GJ/t, the reboiler sits at 104 C, and the solvent must be stripped to a lean loading
-of 0.18. That is plausible for 1 bar: the KTH thesis found 4.1 GJ/t at 1.8 bar and 7.3 GJ/t at
-1.0 bar. So the high duty is a design choice of the example, not a model error, and the comparison
-of the two programs stays valid because both run the same plant. A real design would raise the
-stripper pressure to about 1.8 bar and then tune the solvent flow.
+of 0.18. These values are plausible for 1 bar: the KTH thesis found 4.1 GJ/t at 1.8 bar and 7.3 GJ/t at
+1.0 bar. The high duty therefore comes from the design of the example rather than from the models,
+and the comparison of the two programs stays valid because both run the same plant. A real design
+would raise the stripper pressure to about 1.8 bar and then tune the solvent flow.
 
-Raising the stripper pressure in AspenTech's Aspen Plus example takes more than one number: at 1.2
-bar and above, pump PMUP1 and the stripper report errors, even when the pressure is raised in steps.
-The tool catches this (the run fails), but a 1.8 bar plant needs the flowsheet itself adjusted.
+Raising the stripper pressure in AspenTech's Aspen Plus example needs more than one new number.
+From 1.2 bar upwards, pump PMUP1 and the stripper report errors, even when the pressure is raised in
+steps. The tool catches this, because the run fails, but a 1.8 bar plant needs the flowsheet itself
+adjusted first.
 
 ## How it compares with common practice
 
-For version 2.1, the tool was compared with published Python-Aspen work: open-source wrappers on
-GitHub, CCS studies that drive Aspen from Python (for example AsPyCC, Fuel 2026), and the Aspen Plus
-vs HYSYS work at the University of South-Eastern Norway. The main points:
+The tool was compared with published Python-Aspen work: open-source wrappers on GitHub, CCS studies
+that drive Aspen from Python (for example AsPyCC, Fuel 2026), and the Aspen Plus and HYSYS work at
+the University of South-Eastern Norway.
 
-- Almost every wrapper is a thin pywin32 layer over the same COM objects, as here. Most have no time
-  limit and no PASS/FAIL verdict; some only check that the inputs are complete. The most careful
-  public tool ([aspen-plus-automation](https://github.com/EricYeah-CN/aspen-plus-automation)) reads the
-  whole run status and the run messages, which simauto now does too.
-- Capture targets are usually held inside the simulator (a design spec or Adjust on the solvent
-  flow) and reboiler duty is read as a result. simauto searches on the duty instead. Both are valid;
-  the search now keeps inside a bracket so it cannot jump into a region where the model fails.
-- Solvent strength is held with design specs on the makeup. simauto now does this with `[[hold]]`.
-- Failed runs are best kept with their inputs, not dropped. simauto keeps them in the table and
-  saves the failed case.
-- Aspen Plus values come in the unit set of the case (temperatures can be K, duties cal/sec). simauto
-  now checks the unit of each value before running.
-- Writing a value and reading it back is rare in public tools. simauto has always done it.
+- Almost every wrapper is a thin pywin32 layer over the same COM objects, as simauto is. Most have no
+  time limit and no PASS/FAIL verdict, and some only check that the inputs are complete. The most
+  careful public tool ([aspen-plus-automation](https://github.com/EricYeah-CN/aspen-plus-automation))
+  reads the whole run status and the run messages, and simauto does the same.
+- Published studies usually hold the capture target inside the simulator, with a design spec or
+  Adjust on the solvent flow, and read the reboiler duty as a result. simauto searches on the duty
+  instead. Both approaches are valid. The search stays inside a bracket once the target has been
+  crossed, so it cannot jump into a region where the model fails.
+- Published models hold solvent strength with design specs on the makeup; simauto uses `[[hold]]`.
+- Failed runs are best kept with their inputs rather than dropped. simauto keeps them in the table
+  and saves the failed case.
+- Aspen Plus values come in the unit set of the case (temperatures can be in K, duties in cal/sec).
+  simauto checks the unit of each value before running.
+- Writing a value and reading it back is rare in public tools. simauto does it for every value.
 
-Not done (yet): killing a hung Aspen process (the tool stops a run with `Engine.Stop`, but never
-kills a process, so it cannot close an Aspen window you are using), checking the water and MEA
-makeup balance directly, and auditing rate-based column settings such as the number of segments.
+Three practices are not covered yet. The tool stops a run with `Engine.Stop` but never kills an
+Aspen process, so it cannot close an Aspen window you are using. It does not check the water and MEA
+makeup balance directly. It does not audit rate-based column settings such as the number of
+segments.
+
+## Changes in version 2.1
+
+- `[[hold]]` keeps a result on target in every run, like a design spec. The Aspen Plus example holds
+  the solvent at 30 wt% MEA. In version 2.0 its 160 and 180 MW runs failed the 30 wt% check (31.7
+  and 28.7 wt%), and the drift made capture look almost independent of heat.
+- `[[benchmark]]` compares runs with published values and writes a NOTE, never a FAIL.
+- Aspen Plus warnings no longer fail a run; errors in the run messages do. A failed run is retried
+  once after Reinit, and the failed case is saved.
+- `case_unit` checks the unit of each Aspen Plus value before any run.
+- The goal search keeps to its bracket, a job file can hold several `[[goal]]` tables, and a goal can
+  set other plant values with `with`.
+- The simulator version is recorded with the results.
 
 ## Files
 
