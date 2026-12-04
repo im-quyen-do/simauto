@@ -11,4 +11,19 @@ The package has five parts. Each one is a separate module so you can read them o
 Start with README.md for a walk-through, then read runner.py, which calls everything else.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
+
+# The rest of the package needs Python 3.11 or newer (it reads job files with tomllib). An older
+# Python would stop with a confusing SyntaxError, so check first. This block uses only old syntax
+# on purpose, so that even a very old Python can run it and print a clear message.
+import sys as _sys
+
+if _sys.version_info < (3, 11):
+    _sys.exit(
+        "simauto needs Python 3.11 or newer, but this is Python %d.%d (%s).\n"
+        "Install Python 3.11 or newer from python.org and run the command with that Python.\n"
+        "If several Pythons are installed, type  where python  to see them all, then use the\n"
+        "full path of the new one, for example:\n"
+        '    "C:\\Program Files\\Python313\\python.exe" -m simauto check my_plant.toml'
+        % (_sys.version_info[0], _sys.version_info[1], _sys.executable)
+    )

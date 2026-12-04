@@ -232,7 +232,7 @@ def write_new_job(app: str, case_path: str, job_path: str) -> str:
 # OUTPUTS: results read after every run. Delete the ones you do not need.
 # -------------------------------------------------------------------------------------
 """)
-    seen, active = set(), []
+    seen, active, base = set(), [], {}
     for name, path, val, unit, where in outputs:
         key = _toml_key(name)
         if key in seen:
@@ -244,12 +244,30 @@ def write_new_job(app: str, case_path: str, job_path: str) -> str:
         c = "" if on else "# "
         if on:
             active.append(key)
+            base[key] = val
         out.append(f"{c}[outputs.{key}]                 # {where}, base case {_num(val)} {unit}\n"
                    f"{c}path = {_lit(path)}\n" + (f"{c}unit = \"{unit}\"\n" if unit else "") + "\n")
     if not active:  # at least one result must be read for the first run to mean anything
         out.append("# (no equipment results found: remove the # in front of some stream results above)\n")
 
-    first_out = active[0] if active else None
+    # The sample check and reference use one result that is not zero in the base case, so the
+    # suggested rule means something. abs() keeps the rule right for negative values too: a
+    # cooler's duty, for example, is below zero.
+    def _is_num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    nonzero = [k for k in active if _is_num(base[k]) and base[k] != 0]
+    first_out = (nonzero or active or [None])[0]
+    first_val = base.get(first_out)
+    if _is_num(first_val) and first_val != 0:
+        limit = _num(10 * abs(first_val))
+        check_name = f"{first_out} stays within 10 times its base-case size"
+        check_rule = f"abs({first_out}) < {limit}"
+        ref_val = _num(first_val)
+    else:
+        name = first_out or "my_result"
+        check_name = "result stays in a sensible range"
+        check_rule = f"abs({name}) < 1e9"
+        ref_val = "0.0"
     out.append(f"""
 # -------------------------------------------------------------------------------------
 # DERIVED RESULTS (optional): formulas using the names above.
@@ -263,8 +281,8 @@ def write_new_job(app: str, case_path: str, job_path: str) -> str:
 # no empty results are always checked. Add your own physics here.
 # -------------------------------------------------------------------------------------
 # [[checks]]
-# name    = "result stays in a sensible range"
-# formula = "0 < {first_out or 'my_result'} < 1e9"     # <-- YOUR LIMITS
+# name    = "{check_name}"
+# formula = "{check_rule}"     # <-- YOUR LIMITS (abs() = size, sign ignored)
 
 # -------------------------------------------------------------------------------------
 # REFERENCE (optional): known good results of the base case. Fills in after your
@@ -272,7 +290,7 @@ def write_new_job(app: str, case_path: str, job_path: str) -> str:
 # -------------------------------------------------------------------------------------
 # [reference]
 # tolerance_pct = 0.5
-# values."base case" = {{ {first_out or 'my_result'} = 0.0 }}     # <-- YOUR NUMBER
+# values."base case" = {{ {first_out or 'my_result'} = {ref_val} }}     # <-- check against results.xlsx
 
 # -------------------------------------------------------------------------------------
 # SCENARIOS: one block per run. Inputs not mentioned keep their base-case value.

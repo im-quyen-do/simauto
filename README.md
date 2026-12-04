@@ -95,6 +95,17 @@ Everywhere you are expected to type something, the generated file says `<-- YOUR
 
 You need Windows, a licensed Aspen Plus and/or Aspen HYSYS, and Python 3.11 or newer.
 
+Many engineering PCs carry an old Python that came with other software, and typing `python` may
+start that one. Check first:
+
+```powershell
+python --version
+```
+
+If it shows 3.10 or lower, install a current Python from [python.org](https://www.python.org/downloads/)
+and use that one, by its full path if needed (`where python` lists every copy on the PC). If you
+start simauto with an old Python, it stops at once and says so.
+
 ```powershell
 python -m pip install pywin32 openpyxl
 ```

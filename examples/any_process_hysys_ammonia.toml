@@ -630,8 +630,8 @@ unit = "C"
 # no empty results are always checked. Add your own physics here.
 # -------------------------------------------------------------------------------------
 # [[checks]]
-# name    = "result stays in a sensible range"
-# formula = "0 < q_100_duty < 1e9"     # <-- YOUR LIMITS
+# name    = "q_100_duty stays within 10 times its base-case size"
+# formula = "abs(q_100_duty) < 2933.35"     # <-- YOUR LIMITS (abs() = size, sign ignored)
 
 # -------------------------------------------------------------------------------------
 # REFERENCE (optional): known good results of the base case. Fills in after your
@@ -639,7 +639,7 @@ unit = "C"
 # -------------------------------------------------------------------------------------
 # [reference]
 # tolerance_pct = 0.5
-# values."base case" = { q_100_duty = 0.0 }     # <-- YOUR NUMBER
+# values."base case" = { q_100_duty = 293.335 }     # <-- check against results.xlsx
 
 # -------------------------------------------------------------------------------------
 # SCENARIOS: one block per run. Inputs not mentioned keep their base-case value.

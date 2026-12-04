@@ -174,8 +174,8 @@ unit = "psia"
 # no empty results are always checked. Add your own physics here.
 # -------------------------------------------------------------------------------------
 # [[checks]]
-# name    = "result stays in a sensible range"
-# formula = "0 < cool_qcalc < 1e9"     # <-- YOUR LIMITS
+# name    = "cool_qcalc stays within 10 times its base-case size"
+# formula = "abs(cool_qcalc) < 2.50033e+07"     # <-- YOUR LIMITS (abs() = size, sign ignored)
 
 # -------------------------------------------------------------------------------------
 # REFERENCE (optional): known good results of the base case. Fills in after your
@@ -183,7 +183,7 @@ unit = "psia"
 # -------------------------------------------------------------------------------------
 # [reference]
 # tolerance_pct = 0.5
-# values."base case" = { cool_qcalc = 0.0 }     # <-- YOUR NUMBER
+# values."base case" = { cool_qcalc = -2.50033e+06 }     # <-- check against results.xlsx
 
 # -------------------------------------------------------------------------------------
 # SCENARIOS: one block per run. Inputs not mentioned keep their base-case value.
