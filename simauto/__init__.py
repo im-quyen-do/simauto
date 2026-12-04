@@ -12,7 +12,7 @@ and the checks. The package has five parts. Each one is a separate module so you
 Start with README.md for a walk-through, then read runner.py, which calls everything else.
 """
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 # The rest of the package needs Python 3.11 or newer (it reads job files with tomllib). An older
 # Python would stop with a confusing SyntaxError, so check first. This block uses only old syntax

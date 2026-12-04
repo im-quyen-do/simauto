@@ -49,6 +49,7 @@ class RunStatus:
     seconds: float
     timed_out: bool = False
     messages: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 def _clean(v):
@@ -235,6 +236,14 @@ class HysysCase:
         return RunStatus(ok=not msgs, seconds=seconds, timed_out=timed_out, messages=msgs)
 
     # ------------------------------------------------------------------ discovery, saving, closing
+    def version(self) -> str:
+        """The HYSYS version that actually ran, recorded next to every result."""
+        try:
+            v = str(self.app.Version)
+            return v if v.lower().startswith("aspen") else f"Aspen HYSYS {v}"
+        except Exception:
+            return "Aspen HYSYS (version not reported)"
+
     def model(self) -> dict:
         """The property package and component list of the case, for the MODEL check."""
         fp = self.case.BasisManager.FluidPackages.Item(0)

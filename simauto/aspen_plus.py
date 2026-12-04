@@ -29,12 +29,6 @@ from dataclasses import dataclass, field
 
 import win32com.client
 
-# Bit flags returned by node.AttributeValue(12) (HAP_COMPSTATUS) for a block or a stream.
-# The values come from the Aspen Plus automation documentation and were checked on V15.
-# A block that ran with errors has the error bit set; we only need to read the bits we care about.
-HAP_COMPSTATUS = 12
-
-
 @dataclass
 class RunStatus:
     """What happened in one run. ``ok`` is the single answer the runner uses; the rest is evidence."""
@@ -43,6 +37,7 @@ class RunStatus:
     seconds: float
     timed_out: bool = False
     messages: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 class AspenPlusCase:
@@ -59,6 +54,9 @@ class AspenPlusCase:
     """
 
     app_name = "Aspen Plus"
+    # A failed run can be tried once more from a clean start (Engine.Reinit clears the old results,
+    # including tear streams that drifted to a bad solution). The runner does this automatically.
+    can_reinit = True
 
     def __init__(self, path: str, visible: bool = True):
         if not os.path.exists(path):
@@ -123,6 +121,10 @@ class AspenPlusCase:
             engine.Reinit()
         t0 = time.time()
         engine.Run2(1)
+        # Give the engine a moment to report that it started, so a fast check cannot read the
+        # status of the run before.
+        while not engine.IsRunning and time.time() - t0 < 2:
+            time.sleep(0.1)
         timed_out = False
         while engine.IsRunning:
             if time.time() - t0 > timeout_s:
@@ -132,40 +134,58 @@ class AspenPlusCase:
                 break
             time.sleep(1)
         seconds = time.time() - t0
-        messages = self._problems()
+        messages, warnings = self._problems()
         if timed_out:
             messages.insert(0, f"stopped after {timeout_s:.0f} s time limit")
-        return RunStatus(ok=not messages, seconds=seconds, timed_out=timed_out, messages=messages)
+        return RunStatus(ok=not messages, seconds=seconds, timed_out=timed_out, messages=messages,
+                         warnings=warnings)
 
-    def _problems(self) -> list[str]:
-        """Collect evidence that a run went wrong.
+    def _problems(self) -> tuple[list[str], list[str]]:
+        """Collect evidence that a run went wrong. Returns (errors, warnings).
 
-        Two sources are used:
-        1. The run summary node. In V15 a clean run has UOSSTAT = 0 (unit operations) and
-           CVSTAT = 0 (convergence blocks). Any other value means at least one block or loop has
-           errors or did not converge.
-        2. The status flag of every block, so the message can name the block that failed.
+        Sources:
+        1. The run summary node. Aspen Plus uses 0 = clean, 1 = completed with warnings,
+           2 or more = errors, for unit operations (UOSSTAT) and convergence loops (CVSTAT).
+           A missing value means the run did not complete (for example the input was rejected).
+           Warnings only are reported but do not fail the run; the result checks still apply.
+           Status 1 can still hide errors, so the message text decides (see below).
+        2. The run messages (PER_ERROR), so the log says which block warned or failed and why.
         """
-        out = []
+        errors, warnings = [], []
         summary = r"\Data\Results Summary\Run-Status\Output"
         for key, label in (("UOSSTAT", "unit operations"), ("CVSTAT", "convergence loops")):
             node = self.doc.Tree.FindNode(rf"{summary}\{key}")
             val = node.Value if node is not None else None
             if val is None:
-                out.append(f"no results for {label} (run did not complete)")
+                errors.append(f"no results for {label} (run did not complete)")
+            elif val == 1:
+                warnings.append(f"{label} completed with warnings")
             elif val != 0:
-                out.append(f"{label} report status {val} (0 means clean)")
-        blocks = self.doc.Tree.FindNode(r"\Data\Blocks")
-        if blocks is not None and out:
-            for b in blocks.Elements:
-                try:
-                    if b.AttributeValue(HAP_COMPSTATUS) & 0x4:  # error bit
-                        out.append(f"block {b.Name} has errors")
-                except Exception:
-                    pass
-        return out
+                errors.append(f"{label} report status {val} (errors)")
+        if errors or warnings:
+            node = self.doc.Tree.FindNode(rf"{summary}\PER_ERROR")
+            text = []
+            try:
+                text = [str(e.Value).strip() for e in node.Elements] if node is not None else []
+            except Exception:
+                pass
+            detail = " ".join(t for t in text if t)
+            if detail:
+                # The status number alone is not enough: Aspen Plus can report status 1 while the
+                # messages list blocks "completed with errors". Any error in the text fails the run.
+                if errors or "with errors" in detail.lower():
+                    errors.append(f"Aspen Plus says: {detail}")
+                    warnings.clear()
+                else:
+                    warnings.append(f"Aspen Plus says: {detail}")
+        return errors, warnings
 
     # ------------------------------------------------------------------ discovery, saving, closing
+    def version(self) -> str:
+        """The Aspen Plus version that actually ran, recorded next to every result."""
+        node = self.doc.Tree.FindNode(r"\Data\Results Summary\Run-Status\Output\VERNO")
+        return f"Aspen Plus {node.Value}" if node is not None and node.Value else "Aspen Plus (version not reported)"
+
     def model(self) -> dict:
         """The property method and component list of the case, for the MODEL check."""
         tree = self.doc.Tree

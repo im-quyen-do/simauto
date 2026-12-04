@@ -11,8 +11,10 @@ Built-in checks (always on):
     results present          no requested result came back empty
 
 Checks from the job file:
-    [[checks]]  any formula that must be true, e.g. "abs(co2_balance) < 1"
-    [reference] compare results with known good values within a tolerance (a regression test)
+    [[checks]]    any formula that must be true, e.g. "abs(co2_balance) < 1"
+    [reference]   compare results with known good values within a tolerance (a regression test)
+    [[benchmark]] compare results with published values. A benchmark never fails a run: it writes a
+                  NOTE, because a plant can be correct and still far from the published optimum.
 """
 
 from __future__ import annotations
@@ -27,13 +29,16 @@ class CheckResult:
     name: str
     passed: bool
     detail: str = ""
+    note: bool = False  # a NOTE informs; it never changes PASS or FAIL
 
     def __str__(self):
-        return f"{'PASS' if self.passed else 'FAIL'}  {self.name}" + (f"  ({self.detail})" if self.detail else "")
+        tag = ("ok  " if self.passed else "NOTE") if self.note else ("PASS" if self.passed else "FAIL")
+        return f"{tag}  {self.name}" + (f"  ({self.detail})" if self.detail else "")
 
 
 def converged(status) -> CheckResult:
-    return CheckResult("solver converged", status.ok, "; ".join(status.messages))
+    detail = "; ".join(status.messages + [f"warning: {w}" for w in getattr(status, "warnings", [])])
+    return CheckResult("solver converged", status.ok, detail)
 
 
 def plant_applied(applied: dict, rel_tol: float = 1e-4) -> CheckResult:
@@ -76,3 +81,16 @@ def reference_check(values: dict, expected: dict, tol_pct: float) -> CheckResult
         if dev > tol_pct:
             bad.append(f"{k}: {v:.4g} vs {ref:.4g} ({dev:.2f} % off)")
     return CheckResult(f"matches reference within {tol_pct:g} %", not bad, "; ".join(bad))
+
+
+def benchmark_check(bench: dict, values: dict) -> CheckResult:
+    """Compare one result with a published range. Outside the range gives a NOTE with the source."""
+    name, formula = bench.get("name", bench["formula"]), bench["formula"]
+    try:
+        ok = evaluate(formula, values)
+    except Exception as e:
+        return CheckResult(name, False, f"formula error: {e}", note=True)
+    show = bench.get("show")
+    shown = f"{show} = {values[show]:.3g}; " if isinstance(values.get(show), (int, float)) else ""
+    detail = "" if ok else shown + f"outside the published range. Source: {bench.get('source', 'not given')}"
+    return CheckResult(name, bool(ok), detail, note=True)
