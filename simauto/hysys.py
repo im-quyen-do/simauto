@@ -21,9 +21,6 @@ text addresses instead and turns them into those calls. The address forms are:
     spec:<column>/<specification name>             column spec goal (write) or current value (read)
     column:<column>.converged                      1 if the column converged, else 0
     column:<column>.reflux_ratio                   reflux ratio of a distillation column
-    cell:<spreadsheet>!<cell>                      a spreadsheet cell, e.g. cell:Dashboard!B3
-    op:<operation name>.<property>[unit]           any unit operation, e.g. op:E-100.Duty[kW],
-                                                   op:K-100.AdiabaticEfficiency, op:VLV-100.PressureDrop[kPa]
 
 Units: text in square brackets is passed to HYSYS (GetValue/SetValue), so HYSYS converts for you.
 Column specification goals have no unit argument in the COM interface and use HYSYS internal SI units
@@ -158,30 +155,15 @@ class HysysCase:
             if what == "reflux_ratio":
                 return _clean(cf.RefluxRatio)
             return _clean(getattr(cf, what))
-        if kind == "cell":
-            sheet, _, cell = body.partition("!")
-            c = self.fs.Operations.Item(sheet).Cell(cell)
-            return _clean(c.CellValue)
-        if kind == "op":
-            var = self._op_var(body)
-            if hasattr(var, "GetValue"):
-                return _clean(var.GetValue(unit) if unit else var.Value)
-            return _clean(var)
         raise KeyError(f"Unknown address kind {kind!r} in {address!r}")
 
-    def _op_var(self, body):
-        """op:<operation name>.<property> works for any unit operation: heaters, coolers, pumps,
-        compressors, valves, reactors, separators. The property names are the ones in the HYSYS
-        type library, e.g. Duty, PressureDrop, OutletPressure, Efficiency (see README)."""
-        name, _, prop = body.rpartition(".")
-        try:
-            op = self.fs.Operations.Item(name)
-        except Exception:
-            raise KeyError(f"HYSYS operation not found: {name!r}. Run 'inspect' for the list of operations.")
-        try:
-            return getattr(op, prop)
-        except Exception:
-            raise KeyError(f"Operation {name!r} ({op.TypeName}) has no property {prop!r}")
+    def get_input(self, address: str):
+        """Read a value as an input: for a column specification that is its goal (what was asked
+        for), not its current value (what the last solve gave). Everything else reads as get()."""
+        kind, body, _ = self._parse(address)
+        if kind == "spec":
+            return _clean(self._spec(body).GoalValue)
+        return self.get(address)
 
     def unit(self, address: str) -> str:
         kind, _, unit = self._parse(address)
@@ -203,14 +185,6 @@ class HysysCase:
         elif kind == "spec":
             self._spec(body).GoalValue = float(value)
             return old, self._spec(body).GoalValue
-        elif kind == "cell":
-            sheet, _, cell = body.partition("!")
-            self.fs.Operations.Item(sheet).Cell(cell).CellValue = float(value)
-        elif kind == "op":
-            var = self._op_var(body)
-            if not hasattr(var, "SetValue"):
-                raise KeyError(f"{address!r} is not a value HYSYS lets you set")
-            var.SetValue(float(value), unit) if unit else setattr(var, "Value", float(value))
         else:
             raise KeyError(f"Address kind {kind!r} cannot be written: {address!r}")
         return old, self.get(address)
@@ -261,25 +235,10 @@ class HysysCase:
         return RunStatus(ok=not msgs, seconds=seconds, timed_out=timed_out, messages=msgs)
 
     # ------------------------------------------------------------------ discovery, saving, closing
-    def inventory(self) -> dict:
-        cols, ops = {}, {}
-        for op in self.fs.Operations:
-            try:
-                ops[op.name] = op.TypeName
-            except Exception:
-                ops[op.name] = "?"
-            try:
-                cf = op.ColumnFlowsheet
-                cols[op.name] = [s.name for s in cf.Specifications]
-            except Exception:
-                pass
-        return {
-            "material_streams": [s.name for s in self.fs.MaterialStreams],
-            "energy_streams": [e.name for e in self.fs.EnergyStreams],
-            "operations": ops,
-            "column_specs": cols,
-            "components": self.components,
-        }
+    def model(self) -> dict:
+        """The property package and component list of the case, for the MODEL check."""
+        fp = self.case.BasisManager.FluidPackages.Item(0)
+        return {"property_package": fp.PropertyPackageName, "components": list(self.components)}
 
     def save_as(self, path: str):
         path = os.path.abspath(path)

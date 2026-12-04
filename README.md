@@ -1,99 +1,120 @@
-# simauto: run Aspen Plus and Aspen HYSYS from a settings file
+# simauto: MEA CO2 capture studies in Aspen Plus and Aspen HYSYS, without clicking
 
-simauto lets a process engineer run Aspen Plus or Aspen HYSYS cases without clicking through the
-screens. You describe what to change, what to read and what counts as a good result in one short text
-file (a "job file"). The tool opens a copy of the case, runs every scenario, checks each result, and
-writes a table with PASS or FAIL in the first column.
+simauto runs a post-combustion CO2 capture plant (30 wt% MEA, absorber and stripper) in Aspen Plus
+or Aspen HYSYS from one text file. The file lists every design value of the plant at the top: flue
+gas, lean solvent, absorber, stripper, reboiler duty. The tool writes those values into the case,
+runs every scenario you ask for, checks each result, and gives you one table with PASS or FAIL at the
+start of every row.
 
-It works with any flowsheet, not one particular process. It was tested on Aspen Plus V15 and
-Aspen HYSYS V15 with three different processes: MEA CO2 capture (both programs), cumene production
-(Aspen Plus) and ammonia synthesis (HYSYS). The job files are in `examples/`.
+It was built for one job: comparing the two programs on the same plant, and finding the reboiler
+duty that captures 90 % of the CO2. Tested on Aspen Plus V15 and Aspen HYSYS V15.
 
-## Your own process in five steps
-
-You don't have to write anything from scratch. Point the tool at your case, and it writes the job file
-for you.
-
-**Step 1. Let the tool read your case and write a job file.**
+## What you get from one command
 
 ```powershell
-python -m simauto new hysys "C:\my cases\my plant.hsc" jobs\my_plant.toml
+python -m simauto run examples\ccs_hysys.toml
 ```
 
-Use `aspenplus` instead of `hysys` for a `.bkp` file. The tool opens your case (it never changes it),
-finds every value you are allowed to change and every equipment result, and writes them into
-`jobs\my_plant.toml` with their current values and units.
+```
+[6] goal step 3: reboiler_duty = 164.97
+    set reboiler_duty: 168 -> 164.97 MW
+    run: converged in 2 s
+    PASS  solver converged
+    PASS  plant values applied
+    PASS  results present
+    PASS  CO2 balance closes within 1 %
+    PASS  capture between 0 and 100 %
+    PASS  reboiler temperature normal for 30 wt% MEA (95-125 C)
+    PASS  reboiler duty in the case equals the duty asked for (catches unit mistakes)
+    PASS  solvent loses CO2 in the stripper (lean loading below rich loading)
+    PASS  solvent strength stays at 30 +/- 1 wt% MEA
+    PASS  condensate exists for the wash water
+    => PASS  capture=90.01, qr=165, specific_duty=5.579, lean_loading=0.1835, mea_strength=30
+    goal met: reboiler_duty = 164.97 MW gives capture = 90.012
+```
 
-**Step 2. Choose what may change.** Open the job file in Notepad or VS Code. Every changeable value
-is written like this, switched off with `#`:
+Plus `results.xlsx`, `results.csv` and `summary.html`, each with the model and the plant basis on
+top, so a result never loses track of the plant that produced it.
+
+## The job file, section by section
+
+Open `examples\ccs_aspenplus.toml` or `examples\ccs_hysys.toml` in Notepad or VS Code. Both have the
+same five sections, in this order.
+
+**1. MODEL: checked, never changed.** The property package and the components. They decide how
+strongly the amine holds CO2, so they drive every number. You choose them in Aspen, not here. If the
+case uses something else, the tool stops before the first run.
 
 ```toml
-# [inputs.feed_temp]                 # feed stream FEED, now 220 F
-# path = '\Data\Streams\FEED\Input\TEMP\MIXED'
-# unit = "F"
-# min  = 220     # <-- YOUR NUMBER (lowest value you allow)
-# max  = 220     # <-- YOUR NUMBER (highest value you allow)
+[model]
+property_package = "ENRTL-RK"
+components       = ["MEA", "H2O", "CO2", "N2", "O2"]
 ```
 
-Remove the `# ` at the start of those five lines and type the lowest and highest values you consider
-sensible:
+**2. PLANT: every design value, in plain units.** This is the part you edit to change the plant.
 
 ```toml
-[inputs.feed_temp]
-path = '\Data\Streams\FEED\Input\TEMP\MIXED'
-unit = "F"
-min  = 150
-max  = 300
+[plant]
+# --- Flue gas from a natural gas combined-cycle power plant, after cooling
+flue_gas_flow          = 3000      # t/h, wet
+flue_gas_temperature   = 50        # C
+flue_gas_co2           = 2.5       # mol %
+...
+# --- Stripper
+stripper_packing       = 25        # m
+condenser_temperature  = 35        # C
+reflux_ratio           = 0.25      # mol/mol
+reboiler_duty          = 169.6     # MW
 ```
 
-**Step 3. Type your numbers.** At the bottom of the file, write the values to run:
+Before every run the tool writes each value into the case and reads it back. The log shows what the
+case held before, so you can see exactly how the plant differs from AspenTech's original example:
 
-```toml
-[sweep]
-input  = "feed_temp"
-values = [200, 220, 240]
+```
+  set    stripper_packing                 25 m   (case had 20)
+  set    condenser_spec               "TEMP"    (case had "VFRAC")
+  set    reboiler_duty                 169.6 MW   (case had 334.722)
 ```
 
-Or one scenario at a time, for changing several things together:
+Some HYSYS values cannot be changed by a script (the makeup block, for one). In the HYSYS file
+these lines say CHECK. The tool reads them and compares them with the file. A difference stops the
+job and tells you where to fix it in HYSYS:
+
+```
+  BAD    lean_solvent_flow              1800 t/h   case has 1903.31
+  ...
+  - lean_solvent_flow: the job file says 1800 t/h, the case has 1903.31. Fix in the case:
+    MAKEUP-100 > Parameters > Total flow (AspenTech's file has 1903 t/h), or change the number in [plant]
+```
+
+**3. STUDY: what to run.** Single scenarios, a sweep over one value, or a goal. A scenario names only
+what it changes; everything else stays as in section 2.
 
 ```toml
 [[scenario]]
-name = "hot feed, low pressure"
-set  = { feed_temp = 240, feed_pres = 30 }
+name = "less reboiler heat"
+set  = { reboiler_duty = 160 }
+
+[goal]                       # find the duty that captures exactly 90 %
+change    = "reboiler_duty"
+until     = "capture"
+equals    = 90.0
+start     = [165, 175]       # two first guesses, MW
 ```
 
-**Step 4. Test the file in seconds.**
+**4. RESULTS and CHECKS.** The results are the numbers a CCS engineer looks at: capture rate,
+reboiler duty, specific reboiler duty (GJ per tonne CO2), lean and rich loading, solvent strength,
+CO2 purity, condenser duty, reboiler temperature. They have the same names in both files, so the two
+tables line up column by column. The checks are rules every run must pass, such as "the CO2 balance
+closes within 1 %".
 
-```powershell
-python -m simauto check jobs\my_plant.toml
-```
-
-**Step 5. Run it.**
-
-```powershell
-python -m simauto run jobs\my_plant.toml
-```
-
-Open `results.xlsx` in the new folder under `jobs\runs\`. Once a base case looks right, copy its key
-numbers into `[reference]`. Every later run of the job then checks the model still gives them.
-
-Everywhere you are expected to type something, the generated file says `<-- YOUR NUMBER`.
-
-## Why use it instead of clicking
-
-| By hand | With simauto |
-| --- | --- |
-| Type each value into the right form, one scenario at a time | Scenarios are listed once in the job file and run one after another |
-| A value typed in the wrong unit or the wrong field goes unnoticed | Every value is read back after it is set, and values outside the allowed min/max are refused before the run |
-| A converged run with a broken balance looks like a good run | Every run is checked: converged, inputs applied, results present, your own rules (balances, ranges) |
-| Leftover changes from the last scenario leak into the next | Before each scenario, every input goes back to its base value unless the scenario sets it |
-| The original file gets overwritten by accident | The tool only ever works on a copy in a new, time-stamped folder |
-| "Which settings gave this number?" months later | The run folder keeps the job file used, a full log, and the results table |
-| Goal seek by trial and error | `[goal]` finds the input value that hits a target (e.g. 90 % capture) |
+**5. WHERE: where each plant value lives inside the program.** One entry per plant line, with the
+Aspen Plus tree path or HYSYS address, the unit conversion and the allowed range. You only touch this
+section to add a new plant value.
 
 ## Installing
 
-You need Windows, a licensed Aspen Plus and/or Aspen HYSYS, and Python 3.11 or newer.
+You need Windows, a licensed Aspen Plus and/or Aspen HYSYS (V15 tested), and Python 3.11 or newer.
 
 Many engineering PCs carry an old Python that came with other software, and typing `python` may
 start that one. Check first:
@@ -104,274 +125,148 @@ python --version
 
 If it shows 3.10 or lower, install a current Python from [python.org](https://www.python.org/downloads/)
 and use that one, by its full path if needed (`where python` lists every copy on the PC). If you
-start simauto with an old Python, it stops at once and says so.
+start simauto with an old Python, it stops at once and says so. Then:
 
 ```powershell
 python -m pip install pywin32 openpyxl
 ```
 
-`pywin32` lets Python talk to the Aspen programs. `openpyxl` writes the Excel file. Without it you
-still get the CSV. You don't install anything into Aspen.
+`pywin32` lets Python talk to the Aspen programs through COM, the interface AspenTech provides for
+automation. `openpyxl` writes the Excel file. Nothing is installed into Aspen. Run the commands from
+this folder (the one that contains `simauto` and this README).
 
-Run all commands from this folder (the one that contains `simauto` and this README).
+## Running the two examples
 
-## The commands
+**Aspen Plus** starts from AspenTech's own example, installed with Aspen Plus V15:
+
+```
+C:\Program Files\AspenTech\Aspen Plus V15.0\GUI\Examples\Carbon Capture\Industrial Scale\
+    CO2 capture from natural gas power plant using MEA.bkp
+```
+
+Section 2 of `ccs_aspenplus.toml` turns it into the common plant (25 m stripper packing, condenser at
+35 C, reflux ratio 0.25 instead of a distillate rate, 30 wt% MEA). You don't change anything by hand.
+If your Aspen is installed elsewhere, edit `case =` in `[job]`.
+
+**HYSYS** starts from AspenTech's HYSYS example
+(`...\Aspen HYSYS V15.0\Samples\Sustainability\Carbon Capture\CO2 capture from natural gas power
+plant using MEA.hsc`). Make these changes once in HYSYS and save it as
+`examples\cases\MEA capture - HYSYS.hsc`:
+
+1. MAKEUP-100 > Parameters: total flow 1800 t/h (the example has 1903 t/h).
+2. Stream Dry Flue Gas: composition CO2 2.825, O2 18.305, N2 78.87 mol %, molar flow
+   95130 kmol/h. After the Saturator this gives 3000 t/h wet flue gas with 2.5 mol % CO2, the same
+   as in Aspen Plus.
+3. Lower the reboiler duty in steps of about 30 MW until it is near 165 MW (big jumps can stop the
+   rate-based column from converging), then save.
+
+The `check` command tells you if any of this does not match.
 
 ```powershell
-python -m simauto new hysys "C:\my cases\my plant.hsc" jobs\my_plant.toml
-```
-Writes a fill-in job file for any case (see the five steps above).
-
-```powershell
-python -m simauto inspect hysys "C:\Program Files\AspenTech\Aspen HYSYS V15.0\Samples\Ammonia Synthesis.hsc"
-```
-Lists the streams, operations, column specifications and components of a case, with the exact
-names to use in a job file. `inspect aspenplus <file.bkp>` lists blocks and streams.
-
-```powershell
-python -m simauto check examples\mea_hysys.toml
-```
-Opens a copy of the case and reads every address in the job file once. It takes seconds. Run it after
-every edit of a job file: a misspelt stream name fails here instead of in the middle of a long study.
-
-```powershell
-python -m simauto run examples\mea_hysys.toml
-```
-Runs everything. The results go to `examples\runs\<date time> <job name>\`.
-
-## What you get after a run
-
-```
-runs\2026-12-04_131500 MEA capture - HYSYS - reboiler duty study\
-    results.xlsx      one row per run, PASS green / FAIL red, failed checks explained
-    results.csv       same table, for Excel, pandas or Power BI
-    summary.html      the same table with run counts, opens in any browser
-    run_log.txt       every value set (old -> new, with units), run time, every check
-    job used.toml     an exact copy of the job file that produced these results
-    working copy.hsc  the copy the tool worked on (your original is untouched)
-    cases\            solved case files, if save_cases = true, plus the goal-seek answer
+python -m simauto check examples\ccs_aspenplus.toml
+python -m simauto run   examples\ccs_aspenplus.toml
+python -m simauto check examples\ccs_hysys.toml
+python -m simauto run   examples\ccs_hysys.toml
 ```
 
-When a row says FAIL, the column "failed checks" says why, for example
-`solver converged: column Stripper did not converge` or
-`CO2 balance closes within 1 %: false: abs(co2_balance) < 1`.
+Run `check` after every edit. It takes seconds: it opens the case, checks the model, applies the
+plant values and reads every result once, without running a scenario.
 
-## Writing a job file
+## What the examples give (Aspen Plus V15 and HYSYS V15)
 
-A job file is plain text in TOML format: `[section]` headers, `name = value` lines, and `#` comments.
-Copy one of the examples and edit it. Its sections are:
+| Run | Aspen Plus: duty, capture, solvent | HYSYS: duty, capture, solvent | 
+| --- | --- | --- |
+| base case | 169.6 MW, 89.97 %, 30.0 wt% PASS | 164.9 MW, 90.02 %, 30.0 wt% PASS |
+| less reboiler heat | 160 MW, 89.79 %, 31.7 wt% **FAIL** | 160 MW, 88.95 %, 30.0 wt% PASS |
+| more reboiler heat | 180 MW, 90.14 %, 28.7 wt% **FAIL** | 175 MW, 91.96 %, 30.0 wt% PASS |
+| goal: 90 % capture | 171.5 MW, 90.00 %, 29.7 wt% PASS | 164.97 MW, 90.01 %, 30.0 wt% PASS |
 
-### `[job]`: which case and how to run it
+The two Aspen Plus FAIL rows are expected. They are the solvent drift described below: at 160 MW
+the solvent has become 31.7 wt% MEA, so the run is no longer on the 30 wt% basis, and the check
+says so. HYSYS holds 30 wt% at every duty, so all its runs pass.
 
-```toml
-[job]
-name       = "MEA capture - HYSYS - reboiler duty study"
-app        = "hysys"                        # or "aspenplus"
-case       = "cases/MEA capture - HYSYS.hsc" # relative to the job file
-output_dir = "runs"
-timeout_s  = 600     # a run that takes longer is stopped and marked FAIL
-visible    = true    # show the program while it works
-save_cases = false   # true keeps a solved case file for every scenario
+## What happens in a run
+
+1. The job file is read and tested before any program opens: every plant value has a WHERE entry,
+   scenario values are inside their allowed range, the case file exists. A typo such as
+   `reboiler_duty = 1600` is refused here.
+2. The case is copied into `runs\<date time> <name>\`. Your original file is never changed.
+3. MODEL check, then PLANT: every SET value is written and read back, every CHECK value is compared.
+4. Every result address is read once, so a misspelled name stops the job in seconds, not after an
+   hour of runs.
+5. Each scenario starts from the plant values, changes only what it names, runs with a time limit,
+   and goes through every check.
+6. The goal search (secant method) runs until the target is met, stays inside the allowed range,
+   and saves the case that answers the question in `cases\goal result`.
+
+## How the tool knows a run went wrong
+
+A run is FAIL if any of these is true:
+
+- **The solver did not converge.** Aspen Plus: the run status (UOSSTAT, CVSTAT) is not 0, and the
+  log names the block with errors. HYSYS: a column did not converge, or the solver was still busy
+  when the time limit ran out.
+- **A plant value did not stick.** Every value is read back after it is written.
+- **A result is empty.** HYSYS reports "not calculated" as -32767; the tool turns that into an empty
+  cell, never a number.
+- **A check is false**, for example the CO2 balance does not close or the reboiler duty in the case
+  differs from the duty asked for. That last one catches unit mistakes: a factor of 1000 between kW
+  and MW cannot pass.
+- **The base case moved.** `[reference]` holds known good numbers. If a new Aspen version or an edit
+  shifts them by more than the tolerance, the base case fails.
+
+## Units
+
+Each plant line has one unit, written next to it. Section 5 converts with one rule, the same for
+reading and writing:
+
+```
+value in the job file = value in the program x scale
 ```
 
-### `[inputs.<name>]`: what the tool may change
+Aspen Plus keeps the reboiler duty in kJ/hr, and 1 MW = 3.6e6 kJ/hr, so `scale = "1/3.6e6"`.
+HYSYS keeps the duty specification in kW, so `scale = 0.001`.
 
-```toml
-[inputs.reboiler_duty]
-path  = "spec:Stripper/Duty"   # where the value lives in the simulator
-scale = 0.001                  # HYSYS holds kW; kW x 0.001 = MW, the unit used in this file
-unit  = "MW"                   # the unit you write in this file; shown in the results
-min   = 120                    # scenario values outside min..max are refused before running
-max   = 260
+## Two things this tool makes visible
+
+**Solvent strength drifts in Aspen Plus.** AspenTech's MAKEUP block holds the fraction of free
+(unreacted) MEA, not total MEA. When the reboiler duty changes, the solvent quietly becomes stronger
+or weaker than 30 wt%. The value 0.1916 in `makeup_free_mea` gives 30 wt% at 90 % capture. Lower
+the duty to 160 MW and the solvent becomes 31.7 wt%; raise it to 180 MW and it becomes 28.7 wt%. The
+stronger solvent hides most of the effect of less heat, so capture hardly moves (89.8 % to 90.1 %).
+Every run reports `mea_strength`, and the check "solvent strength stays at 30 +/- 1 wt% MEA" fails
+when it drifts that far.
+
+**The HYSYS reflux ratio is not the one you set.** In the rate-based stripper the reflux ratio
+specification is not active, so HYSYS settles at about 0.72 instead of 0.25. The result
+`reflux_ratio_actual` reports it on every run.
+
+## Files
+
 ```
-
-### `[outputs.<name>]`: what the tool reads
-
-```toml
-[outputs.co2_in]
-path  = "stream:Flue Gas.compmassflow:CO2[kg/h]"
-scale = 0.001
-unit  = "t/h"
+simauto/
+  __init__.py      checks the Python version
+  __main__.py      the two commands: check and run
+  runner.py        reads the job file, applies the plant, runs scenarios, writes the results
+  aspen_plus.py    talks to Aspen Plus (open, set, run, read, save)
+  hysys.py         talks to Aspen HYSYS (same jobs, short text addresses)
+  checks.py        PASS/FAIL rules
+  expressions.py   safe evaluation of the formulas in the job file
+examples/
+  ccs_aspenplus.toml
+  ccs_hysys.toml
 ```
-
-**One rule for units, for inputs and outputs alike:**
-`value in the job file = value in the simulator x scale + offset`.
-The tool applies it forwards when it reads and backwards when it writes. `scale` can be a number or a
-short formula in quotes, for example `scale = "1/3.6e6"` for kJ/hr to MW.
-
-A wrong scale is the most common mistake in automation. Add a check that compares the value asked
-for with the value the simulator reports, for example `abs(qr - reboiler_duty) < 0.01 * reboiler_duty`. A wrong
-scale then fails at once instead of producing a plausible-looking table.
-
-`path` can be a list. The values are then added. In Aspen Plus this gives total CO2, which the
-electrolyte model splits over CO2 and three ions. `offset` is added after scaling, for example
--273.15 to turn K into °C.
-
-### `[derived.<name>]`: results you calculate from other results
-
-```toml
-[derived.capture]
-formula = "100 * (co2_in - co2_out) / co2_in"
-unit    = "%"
-```
-
-A formula can use any input, output or earlier derived result. It can also use `+ - * / ** %`,
-comparisons and `abs min max round sqrt log log10 exp`. Anything else is refused, so a shared job file
-can't run hidden code. A formula that touches an empty result gives an empty result instead of a wrong
-number.
-
-### `[[checks]]`: rules every run must pass
-
-```toml
-[[checks]]
-name    = "CO2 balance closes within 1 %"
-formula = "abs(co2_balance) < 1"
-```
-
-Three checks are always on: the solver converged, every input holds the value that was asked for, and
-no result is empty.
-
-### `[reference]`: known good answers (a regression test)
-
-```toml
-[reference]
-tolerance_pct = 0.5
-values."base case" = { qr = 164.88, capture = 90.02 }
-```
-
-If the scenario called "base case" moves more than 0.5 % from these numbers, it fails. This catches a
-colleague's unnoticed edit, a changed property setting, or a new software version that behaves
-differently.
-
-### `[[scenario]]` or `[sweep]`: what to run
-
-```toml
-[[scenario]]
-name = "base case"            # no changes: runs the case as it is
-
-[[scenario]]
-name = "lower duty"
-set  = { reboiler_duty = 160 }
-```
-
-Several inputs can be set at once: `set = { reboiler_duty = 160, flue_gas_T = 45 }`.
-For a list of values of one input, a sweep is shorter:
-
-```toml
-[sweep]
-input  = "reboiler_duty"
-values = [150, 160, 170, 180]
-```
-
-### `[goal]`: find the input that hits a target
-
-```toml
-[goal]
-input     = "reboiler_duty"
-output    = "capture"
-target    = 90.0
-tolerance = 0.05
-start     = [162, 168]   # two first guesses
-max_iter  = 8
-```
-
-The tool uses the secant method. It runs the two starting values, draws a straight line through the
-last two results, and tries the value where that line meets the target. It repeats this until the
-result is within the tolerance. Guesses stay inside the input's min/max. The search stops after
-`max_iter` steps, and the solved case of the answer is saved in `cases\`.
-
-## Addresses: how to point at a value
-
-### Aspen Plus
-
-Use the path from the Variable Explorer (ribbon: Customize > Variable Explorer). Put it in single
-quotes so the backslashes are kept as they are:
-
-```toml
-path = '\Data\Blocks\STRIPPER\Input\QN'                    # an input you type in
-path = '\Data\Blocks\STRIPPER\Output\REB_DUTY'             # a result
-path = '\Data\Streams\FLUEGAS\Output\TEMP_OUT\MIXED'       # stream temperature
-path = '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\CO2'       # component molar flow
-```
-
-Values come in the units of the file, and the log prints that unit next to every value
-(for example `[kJ/hr]`), so you can set `scale` correctly.
-
-### HYSYS
-
-| Address | Meaning |
-| --- | --- |
-| `stream:Flue Gas.Temperature[C]` | stream property in the unit you name (Temperature, Pressure, MassFlow, MolarFlow, VapourFraction) |
-| `stream:Flue Gas.massfrac:CO2` | mass fraction of a component (`molefrac:` for mole fraction) |
-| `stream:Flue Gas.compmassflow:CO2[kg/h]` | mass flow of one component |
-| `energy:QR[kW]` | energy stream heat flow |
-| `spec:Stripper/Duty` | column specification: sets the goal, reads the current value (HYSYS SI units: kW, kgmole/s) |
-| `column:Stripper.converged` | 1 if the column converged, otherwise 0 |
-| `column:Stripper.reflux_ratio` | reflux ratio |
-| `cell:CO2 Capture Dashboard!B3` | a spreadsheet cell |
-| `op:E-101.ProductTemperature[C]` | any unit operation: heaters, coolers, pumps, compressors, valves, reactors. Common properties: `Duty`, `PressureDrop`, `DeltaP`, `Energy`, `ProductPressure`, `ProductTemperature`, `AdiabaticEfficiency` |
-
-`python -m simauto inspect hysys <case>` prints every stream, operation (with its type), column spec
-and component name. HYSYS only lets you set values that are specified in the case (shown in blue in
-HYSYS). `new` writes only those as inputs, so the job file never offers a value HYSYS would refuse.
-
-## How the code is organised
-
-Read the files in this order. Each one starts with a comment that explains what it does and why.
-
-1. `simauto/runner.py`: the whole procedure from job file to results table. Start here.
-2. `simauto/aspen_plus.py`: open, set, run, read and save in Aspen Plus, and how a failed run is detected.
-3. `simauto/hysys.py`: the same for HYSYS, and how the short addresses become HYSYS calls.
-4. `simauto/checks.py`: each check and what PASS or FAIL means.
-5. `simauto/expressions.py`: the safe formula evaluator.
-6. `simauto/newjob.py`: how `new` finds the inputs and results of any case.
-7. `simauto/__main__.py`: the command line.
-
-## How failure is detected
-
-- **Aspen Plus.** After a run, the run summary must show `UOSSTAT = 0` (all unit operations clean)
-  and `CVSTAT = 0` (all convergence loops converged). If not, the run is marked FAIL and the tool
-  also tries to name the block with the error from its status flag. That naming has not been tested on
-  a failed V15 run yet, so check the Aspen Plus Control Panel for the full message.
-  A run that goes past `timeout_s` is stopped and marked FAIL.
-- **HYSYS.** The tool waits until the solver is idle, then asks every column whether it converged.
-  Empty values (HYSYS shows `<empty>` and returns -32767 internally) become empty results, never
-  numbers, and the "results present" check fails.
-- **Both.** Inputs are read back after setting, and every check in the job file runs on every scenario.
-
-## Good habits
-
-- Run `check` after every edit of the job file.
-- Keep a `[reference]` for the base case of every model you maintain, and run the job after any change
-  to the model or after a software update.
-- Start goal seeks from two values that bracket the target.
-- Close the case in the GUI if you edit the same file there. The tool works on a copy, but HYSYS can't
-  open two cases with the same name at once.
-- Save your own open work before a run. The tool opens its cases next to yours in HYSYS and never
-  hides or closes your windows. Aspen Plus runs in its own separate process. Even so, a crashing
-  simulator takes all its open windows with it.
 
 ## Limits
 
-- Tested on V15 of both programs. Other versions use the same COM interfaces. Run `check` first.
-- `new` knows the usual inputs of the common Aspen Plus blocks (Heater, Flash, reactors, Pump, Compr,
-  Valve, RadFrac, DSTWU, HeatX, Mixer, FSplit). For other block types, or for a value it did not list,
-  copy the path from the Variable Explorer into the job file yourself.
-- The MEA case files are modified copies of AspenTech's own example cases, so they are not in this
-  repository. `mea_*.toml` show a complete, tested job: point their `case` line to your own copy.
-  The cumene and ammonia jobs (`any_process_*.toml`) point to the samples installed with Aspen V15
-  and run as they are.
-- One input per goal seek. For two targets at once, use a design spec in Aspen Plus or an Adjust in HYSYS.
-- Python cannot click OK on a pop-up window in HYSYS. If a run seems stuck, look at the HYSYS window.
-- Aspen Plus example note: the MEA case fixes the free-MEA fraction in its makeup block, so the
-  solvent strength drifts as the duty changes. Capture therefore barely moves with duty in this file
-  (about 89.8 % at 160 MW and 90.2 % at 180 MW). A 0.05 % capture tolerance then spans about 1 MW of
-  duty, and the goal seek lands at 170.8 MW instead of the 169.6 MW found with the solvent strength
-  held at 30 wt%. For a clean study, add the makeup fraction as a second input and correct it per run,
-  or use a design spec in Aspen Plus.
+- Windows only, because Aspen Plus and HYSYS are Windows programs controlled through COM.
+- HYSYS does not let a script change the makeup block, the column internals (packing) or which column
+  specifications are active. Those are set in HYSYS and checked or listed in the job file.
+- Close the case in the Aspen window you are working on before running the same file through the
+  tool. The tool always works on a copy, but two programs editing one file at once is never safe.
 
 ## Licence
 
-MIT: free to use, change and share, including at work, with no warranty. See `LICENSE`.
-Aspen Plus and Aspen HYSYS are products of AspenTech. You need your own licence to run them. This
-project is not affiliated with AspenTech.
+MIT, see `LICENSE`. simauto is not affiliated with or endorsed by AspenTech. Aspen Plus and Aspen
+HYSYS are trademarks of Aspen Technology, Inc. You need your own licence to run them. AspenTech's
+example cases are not included here; the job files point to the copies installed with Aspen.

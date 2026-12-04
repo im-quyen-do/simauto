@@ -1,0 +1,353 @@
+# =====================================================================================
+#  MEA CO2 CAPTURE (post-combustion CCS) IN ASPEN PLUS  -  simauto job file
+#
+#  This one file holds the whole study. Read it from top to bottom:
+#    1. MODEL     the property package and components. Checked, never changed.
+#    2. PLANT     every design value of the capture plant. Written into the case before each run.
+#    3. STUDY     what to run: single cases, a sweep, or a target such as 90 % capture.
+#    4. RESULTS   what to report, and the rules every run must pass.
+#    5. WHERE     where each plant value lives inside Aspen Plus. You rarely need to touch it.
+#
+#  To change the plant, edit section 2. To change the study, edit section 3.
+#
+#  Test the file (takes seconds):  python -m simauto check examples\ccs_aspenplus.toml
+#  Run the study:                  python -m simauto run   examples\ccs_aspenplus.toml
+# =====================================================================================
+
+[job]
+name       = "MEA capture - Aspen Plus"
+app        = "aspenplus"
+# AspenTech's own example, installed with Aspen Plus V15. The tool works on a copy; this file is
+# never changed. Section 2 turns the example into the plant described there.
+case       = 'C:\Program Files\AspenTech\Aspen Plus V15.0\GUI\Examples\Carbon Capture\Industrial Scale\CO2 capture from natural gas power plant using MEA.bkp'
+output_dir = "runs"        # results go to runs\<date time> <name>\ next to this file
+timeout_s  = 900           # stop a single run that takes longer than this (seconds)
+visible    = true          # show Aspen Plus while it works
+save_cases = false         # true = keep a solved .bkp for every run
+
+
+# =====================================================================================
+#  1. MODEL  (checked before anything runs; change it in Aspen Plus, not here)
+# =====================================================================================
+# The thermodynamic model decides how strongly the amine holds CO2, so it drives every result.
+# If the case uses a different package, or a component is missing, nothing runs.
+[model]
+property_package = "ENRTL-RK"                       # electrolyte NRTL + Redlich-Kwong, AspenTech's MEA model
+components       = ["MEA", "H2O", "CO2", "N2", "O2"]  # ions such as MEACOO- come from the chemistry
+
+
+# =====================================================================================
+#  2. PLANT  (written into the case before every run)
+# =====================================================================================
+# Every run starts from these values. A scenario in section 3 can change any of them.
+[plant]
+# --- Flue gas from a natural gas combined-cycle power plant, after cooling
+flue_gas_flow          = 3000      # t/h, wet
+flue_gas_temperature   = 50        # C
+flue_gas_pressure      = 108       # kPa
+flue_gas_co2           = 2.5       # mol %   the four fractions must add up to 100
+flue_gas_h2o           = 11.5      # mol %
+flue_gas_o2            = 16.2      # mol %
+flue_gas_n2            = 69.8      # mol %
+
+# --- Lean solvent (30 wt% MEA in water) going to the top of the absorber
+lean_solvent_flow      = 1800      # t/h, held by the MAKEUP block
+lean_solvent_temp      = 37        # C, outlet of the lean solvent cooler
+makeup_free_mea        = 0.1916    # mass fraction, FREE (unreacted) MEA held by the MAKEUP block.
+                                   # 0.1916 gives 30 wt% total MEA at 90 % capture. Read why in the
+                                   # README: the result "mea_strength" shows the real value every run.
+
+# --- Absorber (gas meets solvent; CO2 moves into the liquid)
+absorber_pressure      = 100       # kPa, top
+absorber_packing_top   = 5         # m, upper packed section
+absorber_packing_main  = 20        # m, lower packed section
+
+# --- Rich/lean heat exchanger
+rich_solvent_temp      = 70        # C, rich solvent going to the stripper
+
+# --- Stripper (solvent is heated; CO2 leaves at the top)
+stripper_pressure      = 100       # kPa, top
+stripper_packing       = 25        # m
+condenser_spec         = "TEMP"    # condenser held at a temperature (AspenTech's file uses "VFRAC")
+condenser_temperature  = 35        # C
+distillate_rate_spec   = ""        # empty = switched off; the stripper is set by the two lines below
+reflux_ratio           = 0.25      # mol/mol
+reboiler_duty          = 169.6     # MW, the main energy cost of the plant
+
+# Wash water at the absorber top is the condensate from the stripper (no number to set).
+
+
+# =====================================================================================
+#  3. STUDY  (what to run)
+# =====================================================================================
+# A scenario changes only the plant values it names; the rest stay as in section 2.
+[[scenario]]
+name = "base case"
+
+[[scenario]]
+name = "less reboiler heat"
+set  = { reboiler_duty = 160 }
+
+[[scenario]]
+name = "more reboiler heat"
+set  = { reboiler_duty = 180 }
+
+# Or run one plant value over a list of numbers:
+# [sweep]
+# value  = "lean_solvent_flow"
+# values = [1600, 1800, 2000]
+
+# Find the reboiler duty that captures exactly 90 % of the CO2 (trial and error, 3-6 runs).
+[goal]
+change    = "reboiler_duty"
+until     = "capture"
+equals    = 90.0
+tolerance = 0.05
+start     = [165, 175]          # two first guesses, MW
+max_runs  = 8
+
+
+# =====================================================================================
+#  4. RESULTS  (what to report) and CHECKS (what a good run looks like)
+# =====================================================================================
+# Values read from Aspen Plus. A list of paths is added up: in this model CO2 is carried as
+# CO2 plus three ions, so total CO2 is the sum. MOLEFLOW is in kmol/hr; x 0.04401 gives t/h CO2.
+[results.co2_in]
+path  = ['\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\MEACOO-',
+         '\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\FLUEGAS\Output\MOLEFLOW\MIXED\CO3-2']
+scale = 0.04401
+unit  = "t/h"
+
+[results.co2_out]
+path  = ['\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\MEACOO-',
+         '\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\CLEANGAS\Output\MOLEFLOW\MIXED\CO3-2']
+scale = 0.04401
+unit  = "t/h"
+
+[results.co2_product]
+path  = ['\Data\Streams\CO2\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\MEACOO-',
+         '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\CO2\Output\MOLEFLOW\MIXED\CO3-2']
+scale = 0.04401
+unit  = "t/h"
+
+[results.product_flow]
+path  = '\Data\Streams\CO2\Output\MOLEFLMX\MIXED'
+scale = 0.04401                  # kmol/hr x 0.04401 (as if it were all CO2), used for purity below
+unit  = "t/h"
+
+[results.qr]
+path  = '\Data\Blocks\STRIPPER\Output\REB_DUTY'
+scale = 4.184e-6                 # cal/sec -> MW
+unit  = "MW"
+
+[results.qc]
+path  = '\Data\Blocks\STRIPPER\Output\COND_DUTY'
+scale = -4.184e-6                # heat removed is negative in Aspen Plus
+unit  = "MW"
+
+[results.t_reboiler]
+path = '\Data\Blocks\STRIPPER\Output\BOTTOM_TEMP'
+unit = "C"
+
+# Apparent CO2 and MEA in the lean and rich solvent (kmol/hr), for the loadings.
+[results.lean_co2]
+path = ['\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\MEACOO-',
+        '\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\CO3-2']
+unit = "kmol/h"
+
+[results.lean_mea]
+path = ['\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\MEA', '\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\MEA+',
+        '\Data\Streams\LEANSOLV\Output\MOLEFLOW\MIXED\MEACOO-']
+unit = "kmol/h"
+
+[results.rich_co2]
+path = ['\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\CO2', '\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\MEACOO-',
+        '\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\HCO3-', '\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\CO3-2']
+unit = "kmol/h"
+
+[results.rich_mea]
+path = ['\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\MEA', '\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\MEA+',
+        '\Data\Streams\RICHSOL1\Output\MOLEFLOW\MIXED\MEACOO-']
+unit = "kmol/h"
+
+[results.lean_flow]
+path  = '\Data\Streams\LEANSOLV\Output\MASSFLMX\MIXED'
+scale = 0.001                    # kg/hr -> t/h
+unit  = "t/h"
+
+# Results worked out from the values above. The same names are used in the HYSYS file.
+[results.capture]
+formula = "100 * (co2_in - co2_out) / co2_in"
+unit    = "%"
+
+[results.specific_duty]
+formula = "qr * 3.6 / co2_product"              # MW x 3.6 = GJ/h, divided by t/h of CO2
+unit    = "GJ/t CO2"
+
+[results.lean_loading]
+formula = "lean_co2 / lean_mea"
+unit    = "mol CO2/mol MEA"
+
+[results.rich_loading]
+formula = "rich_co2 / rich_mea"
+unit    = "mol CO2/mol MEA"
+
+[results.mea_strength]
+formula = "100 * lean_mea * 61.08 / 1000 / lean_flow"   # 61.08 kg/kmol MEA
+unit    = "wt% MEA"
+
+[results.co2_purity]
+formula = "100 * co2_product / product_flow"
+unit    = "mol %"
+
+[results.co2_balance]
+formula = "100 * (co2_in - co2_out - co2_product) / co2_in"
+unit    = "% of CO2 in"
+
+# Every run must pass every rule. Solver convergence, plant values applied and no empty
+# results are always checked as well.
+[[checks]]
+name    = "CO2 balance closes within 1 %"
+formula = "abs(co2_balance) < 1"
+
+[[checks]]
+name    = "capture between 0 and 100 %"
+formula = "0 < capture <= 100"
+
+[[checks]]
+name    = "reboiler temperature normal for 30 wt% MEA (95-125 C)"
+formula = "95 < t_reboiler < 125"
+
+[[checks]]
+name    = "reboiler duty in the case equals the duty asked for (catches unit mistakes)"
+formula = "abs(qr - reboiler_duty) < 0.01 * reboiler_duty"
+
+[[checks]]
+name    = "solvent loses CO2 in the stripper (lean loading below rich loading)"
+formula = "lean_loading < rich_loading"
+
+[[checks]]
+name    = "solvent strength stays at 30 +/- 1 wt% MEA"
+formula = "abs(mea_strength - 30) < 1"
+
+# Known good results of the base case. If a new Aspen version or an edit moves them by more
+# than the tolerance, the base case is marked FAIL.
+[reference]
+tolerance_pct = 0.5
+values."base case" = { qr = 169.57, capture = 89.98 }
+
+
+# =====================================================================================
+#  5. WHERE  (where each plant value lives in Aspen Plus)
+# =====================================================================================
+# One entry per line of section 2, with the same name.
+#   path   Aspen Plus tree path (Customize > Variable Explorer). A list writes the same value to each.
+#   scale  value in this file = value in Aspen Plus x scale (a short formula such as "1/3.6e6" works)
+#   min/max  a scenario value outside this range is refused before anything runs (typo guard)
+[where.flue_gas_flow]
+path  = '\Data\Streams\FLUEGAS\Input\TOTFLOW\MIXED'      # kg/hr
+scale = 0.001
+min   = 1000
+max   = 5000
+
+[where.flue_gas_temperature]
+path = '\Data\Streams\FLUEGAS\Input\TEMP\MIXED'          # C
+min  = 30
+max  = 80
+
+[where.flue_gas_pressure]
+path = '\Data\Streams\FLUEGAS\Input\PRES\MIXED'          # kPa
+min  = 100
+max  = 150
+
+[where.flue_gas_co2]
+path  = '\Data\Streams\FLUEGAS\Input\FLOW\MIXED\CO2'     # mole fraction
+scale = 100
+min   = 1
+max   = 20
+
+[where.flue_gas_h2o]
+path  = '\Data\Streams\FLUEGAS\Input\FLOW\MIXED\H2O'
+scale = 100
+min   = 0
+max   = 20
+
+[where.flue_gas_o2]
+path  = '\Data\Streams\FLUEGAS\Input\FLOW\MIXED\O2'
+scale = 100
+min   = 0
+max   = 21
+
+[where.flue_gas_n2]
+path  = '\Data\Streams\FLUEGAS\Input\FLOW\MIXED\N2'
+scale = 100
+min   = 50
+max   = 90
+
+[where.lean_solvent_flow]
+path  = '\Data\Blocks\MAKEUP\Input\OUTMAFL'              # kg/hr
+scale = 0.001
+min   = 1000
+max   = 3000
+
+[where.lean_solvent_temp]
+path = '\Data\Blocks\COOLER\Input\TEMP'                  # C
+min  = 25
+max  = 60
+
+[where.makeup_free_mea]
+path = ['\Data\Blocks\MAKEUP\Input\MASSFRAC\#0', '\Data\Blocks\MAKEUP\Input\MASS_TOTAL']
+min  = 0.1
+max  = 0.3
+
+[where.absorber_pressure]
+path = '\Data\Blocks\ABSORBER\Input\PRES1'               # kPa
+min  = 100
+max  = 150
+
+[where.absorber_packing_top]
+path = '\Data\Blocks\ABSORBER\Input\CA_PACK_HT\INT-1\CS-1'   # meter
+min  = 0
+max  = 20
+
+[where.absorber_packing_main]
+path = '\Data\Blocks\ABSORBER\Input\CA_PACK_HT\INT-1\CS-2'
+min  = 5
+max  = 40
+
+[where.rich_solvent_temp]
+path = '\Data\Blocks\HX1\Input\TEMP'                     # C
+min  = 50
+max  = 110
+
+[where.stripper_pressure]
+path = '\Data\Blocks\STRIPPER\Input\PRES1'               # kPa
+min  = 100
+max  = 250
+
+[where.stripper_packing]
+path = '\Data\Blocks\STRIPPER\Input\CA_PACK_HT\INT-1\CS-1'
+min  = 5
+max  = 40
+
+[where.condenser_spec]
+path = '\Data\Blocks\STRIPPER\Input\OPT_COND_SPC'        # text: TEMP or VFRAC
+
+[where.condenser_temperature]
+path = '\Data\Blocks\STRIPPER\Input\T1'                  # C
+min  = 20
+max  = 60
+
+[where.distillate_rate_spec]
+path = '\Data\Blocks\STRIPPER\Input\BASIS_D'             # empty = not used
+
+[where.reflux_ratio]
+path = '\Data\Blocks\STRIPPER\Input\BASIS_RR'
+min  = 0.05
+max  = 3
+
+[where.reboiler_duty]
+path  = '\Data\Blocks\STRIPPER\Input\QN'                 # kJ/hr; 1 MW = 3.6e6 kJ/hr
+scale = "1/3.6e6"
+min   = 100
+max   = 260

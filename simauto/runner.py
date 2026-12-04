@@ -1,25 +1,26 @@
-"""The runner: read a job file, run every scenario, check it, and write the results.
+"""The runner: read a CCS job file, run every scenario, check it, and write the results.
 
 What happens when you run a job, step by step
 ---------------------------------------------
-1. Read the job file (TOML) and check it for mistakes before any simulator is opened:
-   unknown names, scenario values outside the min/max you allowed, missing case file.
-2. Copy the case file into a new, time-stamped run folder. The original file is never changed.
+1. Read the job file (TOML) and check it before any simulator opens: every plant value has a
+   WHERE entry, scenario values are inside their min/max, the case file exists.
+2. Copy the case into a new, time-stamped run folder. The original file is never changed.
 3. Open the copy in Aspen Plus or HYSYS.
-4. Read every input and result address once ("preflight"). A typo in an address stops the job here,
-   in seconds, instead of after an hour of runs.
-5. Remember the starting value of every input (the base case).
-6. For each scenario:
-     a. set every declared input: the scenario's value if it gives one, otherwise the base value.
-        This means scenarios never inherit leftovers from the scenario before them.
+4. MODEL check: read the property package and components. If they differ from the file, stop.
+5. PLANT basis: write every SET value into the case, and compare every CHECK value with the case.
+   A CHECK value that differs stops the job, with a message saying where to fix it.
+6. Read every result address once. A typo stops the job here, in seconds.
+7. For each scenario:
+     a. write every SET value again: the scenario's number if it names one, otherwise the plant
+        value. Scenarios therefore never inherit leftovers from the scenario before them,
      b. run the simulator with a time limit,
-     c. read the results, convert units, compute derived results,
+     c. read the results, convert units, work out the formulas,
      d. run all checks,
-     e. optionally save the solved case as its own file,
-     f. write one line to the log and one row to the results table.
-7. Optionally search for an input value that hits a target (goal seek), e.g. the reboiler duty that
-   gives 90 % capture.
-8. Write results.csv, results.xlsx (FAIL rows in red) and summary.html, and close the simulator.
+     e. write one block to the log and one row to the results table.
+8. Optionally search for the plant value that hits a target (goal seek), e.g. the reboiler duty
+   that gives 90 % capture.
+9. Write results.csv, results.xlsx and summary.html (each with the model and plant basis on top),
+   and close the simulator.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import csv
 import datetime as dt
 import html
 import os
+import re
 import shutil
 import tomllib
 
@@ -38,7 +40,7 @@ APPS = {"aspenplus": "simauto.aspen_plus:AspenPlusCase", "hysys": "simauto.hysys
 
 
 class JobError(ValueError):
-    """A mistake in the job file, reported before the simulator is opened."""
+    """A mistake in the job file or a case that does not match it, reported before any run."""
 
 
 # ====================================================================== job file
@@ -46,10 +48,11 @@ def load_job(path: str) -> dict:
     path = os.path.abspath(path)
     with open(path, "rb") as f:
         job = tomllib.load(f)
-    job["_dir"] = os.path.dirname(path)
-    job["_file"] = path
+    job["_dir"], job["_file"] = os.path.dirname(path), path
+    problems = []
+
     j = job.setdefault("job", {})
-    app = j.get("app", "").lower().replace(" ", "")
+    app = str(j.get("app", "")).lower().replace(" ", "")
     if app not in APPS:
         raise JobError(f"[job] app must be one of {list(APPS)}, got {j.get('app')!r}")
     j["app"] = app
@@ -63,19 +66,30 @@ def load_job(path: str) -> dict:
     j.setdefault("visible", True)
     j.setdefault("save_cases", False)
 
-    job.setdefault("inputs", {})
-    job.setdefault("outputs", {})
-    job.setdefault("derived", {})
-    job.setdefault("checks", [])
-    for name, spec in list(job["inputs"].items()) + list(job["outputs"].items()):
+    job.setdefault("model", {})
+    plant, where = job.setdefault("plant", {}), job.setdefault("where", {})
+    for name in plant:
+        if name not in where:
+            problems.append(f"plant value {name!r} has no [where.{name}] entry in section 5")
+    for name, spec in where.items():
+        if name not in plant:
+            problems.append(f"[where.{name}] has no line in [plant]")
         if "path" not in spec:
-            raise JobError(f"{name!r} has no path")
-    for name, spec in job["derived"].items():
-        if isinstance(spec, str):
-            job["derived"][name] = {"formula": spec}
+            problems.append(f"[where.{name}] has no path")
+        spec.setdefault("how", "set")
+        if spec["how"] not in ("set", "check"):
+            problems.append(f"[where.{name}] how must be \"set\" or \"check\", not {spec['how']!r}")
+
+    results = job.setdefault("results", {})
+    for name, spec in results.items():
+        if ("path" in spec) == ("formula" in spec):
+            problems.append(f"[results.{name}] needs either a path or a formula (not both)")
+    job.setdefault("checks", [])
 
     job["_scenarios"] = _scenarios(job)
-    _validate_values(job)
+    problems += _check_values(job)
+    if problems:
+        raise JobError("The job file has problems, nothing was run:\n  - " + "\n  - ".join(problems))
     return job
 
 
@@ -86,34 +100,38 @@ def _scenarios(job) -> list[dict]:
         out.append({"name": str(s.get("name", f"scenario {len(out) + 1}")), "set": dict(s.get("set", {}))})
     sw = job.get("sweep")
     if sw:
-        inp = sw["input"]
-        for v in sw["values"]:
-            out.append({"name": f"{inp} = {v:g}", "set": {inp: v}})
+        name = sw.get("value", "")
+        for v in sw.get("values", []):
+            out.append({"name": f"{name} = {v:g}", "set": {name: v}})
     if not out and not job.get("goal"):
         out.append({"name": "base case", "set": {}})
     return out
 
 
-def _validate_values(job):
-    """Catch typing mistakes in the job file: unknown input names and values outside min/max."""
-    problems = []
-    for s in job["_scenarios"]:
-        for name, v in s["set"].items():
-            spec = job["inputs"].get(name)
-            if spec is None:
-                problems.append(f"scenario {s['name']!r}: {name!r} is not declared under [inputs]")
-                continue
-            lo, hi = spec.get("min"), spec.get("max")
-            if (lo is not None and v < lo) or (hi is not None and v > hi):
-                problems.append(f"scenario {s['name']!r}: {name} = {v} is outside the allowed range [{lo}, {hi}]")
+def _check_values(job) -> list[str]:
+    """Catch typing mistakes: unknown names, values outside min/max, scenarios that try to change
+    a value the tool can only check."""
+    problems, where = [], job["where"]
+    asked = [(f"scenario {s['name']!r}", k, v) for s in job["_scenarios"] for k, v in s["set"].items()]
+    asked += [("[plant]", k, v) for k, v in job["plant"].items() if k in where and where[k]["how"] == "set"]
+    for who, name, v in asked:
+        spec = where.get(name)
+        if spec is None:
+            problems.append(f"{who}: {name!r} is not a plant value (section 2)")
+            continue
+        if who != "[plant]" and spec["how"] == "check":
+            problems.append(f"{who}: {name!r} is checked, not set, in this program; change it in the case")
+            continue
+        lo, hi = spec.get("min"), spec.get("max")
+        if isinstance(v, (int, float)) and ((lo is not None and v < lo) or (hi is not None and v > hi)):
+            problems.append(f"{who}: {name} = {v} is outside the allowed range [{lo}, {hi}]")
     g = job.get("goal")
     if g:
-        if g.get("input") not in job["inputs"]:
-            problems.append(f"[goal] input {g.get('input')!r} is not declared under [inputs]")
-        if g.get("output") not in set(job["outputs"]) | set(job["derived"]):
-            problems.append(f"[goal] output {g.get('output')!r} is not an output or derived result")
-    if problems:
-        raise JobError("The job file has problems, nothing was run:\n  - " + "\n  - ".join(problems))
+        if g.get("change") not in where or where[g.get("change")]["how"] != "set":
+            problems.append(f"[goal] change = {g.get('change')!r} must be a SET plant value")
+        if g.get("until") not in job["results"]:
+            problems.append(f"[goal] until = {g.get('until')!r} is not a result in section 4")
+    return problems
 
 
 # ====================================================================== helpers
@@ -134,13 +152,13 @@ class Log:
         self.f.flush()
 
 
-# One rule for units, used for inputs and outputs alike:
+# One rule for units, used everywhere:
 #
-#     value in the job file  =  value in the simulator x scale + offset
+#     value in the job file  =  value in the simulator x scale
 #
-# Reading applies the rule forwards, writing applies it backwards. Example: HYSYS keeps a duty spec
-# in kW and the job file uses MW, so scale = 0.001 (164877 kW x 0.001 = 164.877 MW). Writing 160 MW
-# then sends 160 / 0.001 = 160000 kW to HYSYS.
+# Reading applies the rule forwards, writing applies it backwards. Example: HYSYS keeps the duty
+# spec in kW and the job file uses MW, so scale = 0.001. Writing 160 MW sends 160 / 0.001 = 160000 kW.
+# Text values (such as an Aspen Plus option "TEMP") are written as they are.
 
 def _scale(spec) -> float:
     """``scale`` may be a number or a short formula string such as "1/3.6e6" (kJ/hr -> MW)."""
@@ -148,27 +166,73 @@ def _scale(spec) -> float:
     return float(evaluate(s, {})) if isinstance(s, str) else float(s)
 
 
-def _read(case, spec):
-    """Read one input or output and convert it to the unit used in the job file.
+def _paths(spec) -> list:
+    return spec["path"] if isinstance(spec["path"], list) else [spec["path"]]
 
-    ``path`` may be a list, in which case the values are added (handy in Aspen Plus, where the
-    total CO2 in a stream is the sum of molecular CO2 and the ions that carry it)."""
-    paths = spec["path"] if isinstance(spec["path"], list) else [spec["path"]]
-    raw = [case.get(p) for p in paths]
+
+def _read_result(case, spec):
+    """Read a result in job-file units. A list of paths is added up (total CO2 = CO2 + its ions)."""
+    raw = [case.get(p) for p in _paths(spec)]
     if all(r is None for r in raw):
         return None
-    total = sum(float(r) for r in raw if r is not None)
-    return total * _scale(spec) + spec.get("offset", 0.0)
+    return sum(float(r) for r in raw if r is not None) * _scale(spec)
+
+
+def _read_plant(case, spec):
+    """Read a plant value in job-file units. A list of paths holds the same value: read the first.
+    HYSYS column specifications are read as their goal, the value that was asked for."""
+    raw = getattr(case, "get_input", case.get)(_paths(spec)[0])
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw) * _scale(spec)
+    return raw
 
 
 def _to_raw(spec, value):
-    """Turn a job-file value into the simulator's own unit (the rule above, backwards)."""
-    return (value - spec.get("offset", 0.0)) / _scale(spec)
+    return value / _scale(spec) if isinstance(value, (int, float)) else value
+
+
+def _same(want, got, rel=1e-6) -> bool:
+    if isinstance(want, str) or isinstance(got, str) or got is None:
+        return (want or None) == (got or None)  # "" and None both mean "empty"
+    return abs(got - want) <= rel * max(1.0, abs(want))
+
+
+def _fmt(v) -> str:
+    if v is None:
+        return "(empty)"
+    if isinstance(v, str):
+        return f'"{v}"'
+    return f"{v:.6g}"
+
+
+def _unit(job, name) -> str:
+    if name in job["plant"]:
+        return job["plant_units"].get(name, "")
+    return job["results"].get(name, {}).get("unit", "")
+
+
+def _plant_units(job_file) -> dict:
+    """Units of plant values come from the comment after each line in [plant] (e.g. '# t/h')."""
+    units, inside = {}, False
+    with open(job_file, encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("["):
+                inside = s == "[plant]"
+                continue
+            if inside and "=" in s and not s.startswith("#"):
+                name, rest = (x.strip() for x in s.split("=", 1))
+                unit = ""
+                if "#" in rest and not rest.startswith(('"', "'")):  # text values have no unit
+                    unit = re.split(r",|  |\. ", rest.split("#", 1)[1].strip())[0].strip()
+                units[name] = unit
+    return units
 
 
 # ====================================================================== main entry
 def run_job(job_path: str, only_preflight: bool = False) -> str:
     job = load_job(job_path)
+    job["plant_units"] = _plant_units(job["_file"])
     j = job["job"]
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     run_dir = os.path.join(job["_dir"], j["output_dir"], f"{stamp} {j['name']}")
@@ -179,100 +243,148 @@ def run_job(job_path: str, only_preflight: bool = False) -> str:
     log(f"Original : {j['case']}  (never modified)")
     work = os.path.join(run_dir, "working copy" + os.path.splitext(j["case"])[1])
     shutil.copy2(j["case"], work)
-    shutil.copy2(job["_file"], os.path.join(run_dir, "job used.toml"))  # what exactly was run
+    shutil.copy2(job["_file"], os.path.join(run_dir, "job used.toml"))  # exactly what was run
     log(f"Copy     : {work}")
     log(f"Scenarios: {len(job['_scenarios'])}" + ("  + goal seek" if job.get("goal") else ""))
 
     case = _open(j["app"], work, j["visible"])
-    rows = []
+    rows, basis = [], {}
     try:
-        # ---------------------------------------------------------------- preflight
-        log("\nPreflight: reading every address once")
-        bad, base = [], {}
-        for kind in ("inputs", "outputs"):
-            for name, spec in job[kind].items():
-                paths = spec["path"] if isinstance(spec["path"], list) else [spec["path"]]
-                for p in paths:
-                    try:
-                        v = case.get(p)
-                        log(f"  ok  {kind[:-1]:6s} {name:22s} {p}  = {v}  [{case.unit(p)}]")
-                    except Exception as e:
-                        bad.append(f"{name}: {e}")
-                if kind == "inputs" and not isinstance(spec["path"], list):
-                    try:
-                        base[name] = case.get(spec["path"])
-                    except Exception:
-                        pass
-        if bad:
-            log("\nPreflight FAILED, nothing was run:\n  - " + "\n  - ".join(bad))
-            raise JobError("preflight failed:\n  - " + "\n  - ".join(bad))
-        log("Preflight passed.")
+        basis = _apply_basis(case, job, log)
+        _preflight_results(case, job, log)
         if only_preflight:
+            log("\nCheck passed: the model matches, the plant basis is applied, every address works.")
             return run_dir
-
-        # ---------------------------------------------------------------- scenarios
         for i, sc in enumerate(job["_scenarios"], 1):
-            rows.append(_run_one(case, job, sc, base, i, run_dir, log))
-
-        # ---------------------------------------------------------------- goal seek
+            rows.append(_run_one(case, job, sc, i, run_dir, log))
         if job.get("goal"):
-            rows += _goal_seek(case, job, base, run_dir, log, start_index=len(rows) + 1)
+            rows += _goal_seek(case, job, run_dir, log, start_index=len(rows) + 1)
     finally:
         try:
             case.close()
         except Exception:
             pass
 
-    _write_outputs(job, rows, run_dir, log)
+    _write_outputs(job, basis, rows, run_dir, log)
     n_fail = sum(1 for r in rows if r["status"] != "PASS")
     log(f"\nDone: {len(rows) - n_fail} PASS, {n_fail} FAIL.  Results in: {run_dir}")
     return run_dir
 
 
-def _run_one(case, job, sc, base, index, run_dir, log, extra_set=None) -> dict:
+def _apply_basis(case, job, log) -> dict:
+    """Sections 1 and 2: check the model, then set or check every plant value.
+    Returns the basis as found and applied, for the report."""
+    # ---------------------------------------------------------------- 1. model
+    log("\n1. MODEL")
+    m, want, problems = case.model(), job["model"], []
+    pkg = want.get("property_package")
+    if pkg is not None:
+        ok = str(m["property_package"]).strip().lower() == str(pkg).strip().lower()
+        log(f"  {'ok ' if ok else 'BAD'} property package  {m['property_package']}" + ("" if ok else f"   (file expects {pkg})"))
+        if not ok:
+            problems.append(f"property package is {m['property_package']!r}, the job file expects {pkg!r}")
+    missing = [c for c in want.get("components", []) if c not in m["components"]]
+    log(f"  {'ok ' if not missing else 'BAD'} components        {', '.join(m['components'])}")
+    if missing:
+        problems.append(f"components missing from the case: {', '.join(missing)}")
+    if problems:
+        raise JobError("The case does not use the model in the job file, nothing was run:\n  - " + "\n  - ".join(problems))
+
+    # ---------------------------------------------------------------- 2. plant
+    log("\n2. PLANT  (set = written into the case, check = compared with the case)")
+    basis = {"property package": m["property_package"], "components": ", ".join(m["components"])}
+    if hasattr(case, "hold"):
+        case.hold()  # HYSYS: change everything first, then solve once
+    bad = []
+    for name, value in job["plant"].items():
+        spec, unit = job["where"][name], job["plant_units"].get(name, "")
+        try:
+            if spec["how"] == "set":
+                before = _read_plant(case, spec)
+                for p in _paths(spec):
+                    case.set(p, _to_raw(spec, value))
+                after = _read_plant(case, spec)
+                note = "" if _same(value, before, 1e-4) else f"   (case had {_fmt(before)})"
+                if not _same(value, after, 1e-4):
+                    bad.append(f"{name}: asked {_fmt(value)}, the case holds {_fmt(after)}")
+                log(f"  set    {name:24s} {_fmt(value):>10} {unit}{note}")
+                basis[name] = f"{_fmt(value)} {unit}  (set)"
+            else:
+                got = _read_plant(case, spec)
+                tol = float(spec.get("tol_pct", 1.0))
+                ok = got is not None and abs(got - value) <= tol / 100 * max(abs(value), 1e-12)
+                log(f"  {'check' if ok else 'BAD  '}  {name:24s} {_fmt(value):>10} {unit}   case has {_fmt(got)}")
+                if not ok:
+                    bad.append(f"{name}: the job file says {_fmt(value)} {unit}, the case has {_fmt(got)}. "
+                               f"Fix in the case: {spec.get('fix', spec['path'])}, or change the number in [plant]")
+                basis[name] = f"{_fmt(value)} {unit}  (checked: {_fmt(got)})"
+        except KeyError as e:
+            bad.append(f"{name}: {e}")
+    if bad:
+        log("\nPlant basis FAILED, nothing was run:\n  - " + "\n  - ".join(bad))
+        raise JobError("the case does not match the plant in the job file:\n  - " + "\n  - ".join(bad))
+    return basis
+
+
+def _preflight_results(case, job, log):
+    log("\n4. RESULTS  (reading every address once)")
+    bad = []
+    for name, spec in job["results"].items():
+        if "path" not in spec:
+            continue
+        for p in _paths(spec):
+            try:
+                v = case.get(p)
+                log(f"  ok  {name:22s} {p}  = {v}  [{case.unit(p)}]")
+            except Exception as e:
+                bad.append(f"{name}: {e}")
+    if bad:
+        log("\nResult addresses FAILED, nothing was run:\n  - " + "\n  - ".join(bad))
+        raise JobError("result addresses failed:\n  - " + "\n  - ".join(bad))
+
+
+def _run_one(case, job, sc, index, run_dir, log) -> dict:
     j = job["job"]
     want = dict(sc["set"])
-    if extra_set:
-        want.update(extra_set)
     log(f"\n[{index}] {sc['name']}")
 
-    # a. set inputs (scenario value, else the base value)
+    # a. write every SET value: the scenario's number, otherwise the plant value
     applied, notes = {}, []
     if hasattr(case, "hold"):
-        case.hold()  # HYSYS: change all inputs first, then solve once
-    for name, spec in job["inputs"].items():
-        if name in want:
-            raw = _to_raw(spec, want[name])
-        elif name in base and base[name] is not None:
-            raw = base[name]
-        else:
+        case.hold()
+    for name, spec in job["where"].items():
+        if spec["how"] != "set":
             continue
-        old, new = case.set(spec["path"], raw)
-        applied[name] = (raw, new)
+        value = want.get(name, job["plant"][name])
+        old = _read_plant(case, spec)
+        for p in _paths(spec):
+            case.set(p, _to_raw(spec, value))
+        applied[name] = (value, _read_plant(case, spec))
         if name in want:
-            notes.append(f"{name} = {want[name]:g} {spec.get('unit', '')}".strip())
-            log(f"    set {name}: {old} -> {new} [{case.unit(spec['path'])}]")
+            u = job["plant_units"].get(name, "")
+            notes.append(f"{name} = {_fmt(value)} {u}".strip())
+            log(f"    set {name}: {_fmt(old)} -> {_fmt(applied[name][1])} {u}")
 
     # b. run
     status = case.run(timeout_s=j["timeout_s"])
     log(f"    run: {'converged' if status.ok else 'PROBLEM'} in {status.seconds:.0f} s"
         + ("" if status.ok else "  <- " + "; ".join(status.messages)))
 
-    # c. results
+    # c. results: plant values (as the case holds them), then read results, then formulas in order
     values = {}
-    for name, spec in job["inputs"].items():
+    for name, spec in job["where"].items():
         try:
-            values[name] = _read(case, spec)
+            values[name] = _read_plant(case, spec)
         except Exception:
             values[name] = None
-    for name, spec in job["outputs"].items():
-        values[name] = _read(case, spec)
-    for name, spec in job["derived"].items():
-        values[name] = evaluate(spec["formula"], values)
+    for name, spec in job["results"].items():
+        if "path" in spec:
+            values[name] = _read_result(case, spec)
+        else:
+            values[name] = evaluate(spec["formula"], values)
 
     # d. checks
-    results = [C.converged(status), C.inputs_applied(applied),
-               C.results_present(values, list(job["outputs"]) + list(job["derived"]))]
+    results = [C.converged(status), C.plant_applied(applied), C.results_present(values, list(job["results"]))]
     for ch in job["checks"]:
         results.append(C.formula_check(ch.get("name", ch["formula"]), ch["formula"], values))
     ref = job.get("reference", {})
@@ -282,78 +394,68 @@ def _run_one(case, job, sc, base, index, run_dir, log, extra_set=None) -> dict:
         log(f"    {r}")
     ok = all(r.passed for r in results)
 
-    # e. save
     saved = ""
     if j["save_cases"]:
         safe = "".join(ch if ch.isalnum() or ch in " -_.=" else "_" for ch in sc["name"])
         os.makedirs(os.path.join(run_dir, "cases"), exist_ok=True)
         saved = case.save_as(os.path.join(run_dir, "cases", f"{index:02d} {safe}{os.path.splitext(j['case'])[1]}"))
 
-    # f. summary line
-    keys = list(job["outputs"]) + list(job["derived"])
-    brief = ", ".join(f"{k}={values[k]:.4g}" for k in keys[:6] if isinstance(values.get(k), (int, float)))
+    brief = ", ".join(f"{k}={values[k]:.4g}" for k in ("capture", "qr", "specific_duty", "lean_loading", "mea_strength")
+                      if isinstance(values.get(k), (int, float)))
     log(f"    => {'PASS' if ok else 'FAIL'}  {brief}")
     return {"index": index, "scenario": sc["name"], "status": "PASS" if ok else "FAIL",
             "seconds": round(status.seconds, 1), "changed": "; ".join(notes), "values": values,
             "checks": results, "saved_case": saved}
 
 
-def _goal_seek(case, job, base, run_dir, log, start_index) -> list[dict]:
-    """Secant search: change one input until one result reaches its target.
+def _goal_seek(case, job, run_dir, log, start_index) -> list[dict]:
+    """Secant search: change one plant value until one result reaches its target.
 
-    Two starting values are run first. Each new guess draws a straight line through the two most
-    recent points and moves to where that line meets the target. Guesses are kept inside the input's
-    min/max, and the search stops at max_iter, so it cannot run away."""
+    Two first guesses are run. Each new guess draws a straight line through the last two points
+    and moves to where that line meets the target. Guesses stay inside min/max, and the search
+    stops after max_runs, so it cannot run away."""
     g = job["goal"]
-    inp, out, target = g["input"], g["output"], float(g["target"])
-    tol, max_iter = float(g.get("tolerance", 0.05)), int(g.get("max_iter", 10))
-    spec = job["inputs"][inp]
+    inp, out, target = g["change"], g["until"], float(g["equals"])
+    tol, max_runs = float(g.get("tolerance", 0.05)), int(g.get("max_runs", 8))
+    spec = job["where"][inp]
     lo, hi = spec.get("min", -1e30), spec.get("max", 1e30)
-    log(f"\nGoal seek: change {inp} until {out} = {target:g} (within {tol:g})")
+    u = job["plant_units"].get(inp, "")
+    log(f"\nGoal: change {inp} until {out} = {target:g} (within {tol:g})")
     rows, pts = [], []
     x0, x1 = g["start"]
-    for k, x in enumerate([x0, x1] + [None] * max_iter):
+    for k, x in enumerate([x0, x1] + [None] * max(0, max_runs - 2)):
         if x is None:
             (xa, ya), (xb, yb) = pts[-2], pts[-1]
             if ya is None or yb is None or ya == yb:
-                log("    goal seek stopped: result empty or not changing")
+                log("    goal stopped: the result is empty or not changing")
                 break
-            x = xb + (target - yb) * (xb - xa) / (yb - ya)
-            x = min(max(x, lo), hi)
+            x = min(max(xb + (target - yb) * (xb - xa) / (yb - ya), lo), hi)
         r = _run_one(case, job, {"name": f"goal step {k + 1}: {inp} = {x:.5g}", "set": {inp: x}},
-                     base, start_index + k, run_dir, log)
+                     start_index + k, run_dir, log)
         rows.append(r)
         y = r["values"].get(out)
         pts.append((x, y))
         if y is not None and abs(y - target) <= tol and r["status"] == "PASS":
-            r["scenario"] = f"GOAL MET: {inp} = {x:.5g} gives {out} = {y:.4g}"
-            log(f"    goal met: {inp} = {x:.6g} {spec.get('unit', '')} gives {out} = {y:.5g}")
-            if not job["job"]["save_cases"] and g.get("save_result", True):  # always keep the answer
+            r["scenario"] = f"GOAL MET: {inp} = {x:.5g} {u} gives {out} = {y:.4g}"
+            log(f"    goal met: {inp} = {x:.6g} {u} gives {out} = {y:.5g}")
+            if not job["job"]["save_cases"]:  # always keep the case that answers the question
                 os.makedirs(os.path.join(run_dir, "cases"), exist_ok=True)
-                r["saved_case"] = case.save_as(os.path.join(run_dir, "cases",
-                                               f"goal result{os.path.splitext(job['job']['case'])[1]}"))
+                r["saved_case"] = case.save_as(os.path.join(
+                    run_dir, "cases", f"goal result{os.path.splitext(job['job']['case'])[1]}"))
             break
     else:
-        log("    goal NOT met within max_iter")
+        log(f"    goal NOT met within {max_runs} runs")
     return rows
 
 
 # ====================================================================== output files
-def _units(job):
-    u = {}
-    for kind in ("inputs", "outputs", "derived"):
-        for k, s in job[kind].items():
-            u[k] = s.get("unit", "")
-    return u
-
-
-def _write_outputs(job, rows, run_dir, log):
+def _write_outputs(job, basis, rows, run_dir, log):
     if not rows:
         return
-    units = _units(job)
-    names = list(job["inputs"]) + list(job["outputs"]) + list(job["derived"])
+    set_names = [n for n, s in job["where"].items() if s["how"] == "set"]
+    names = set_names + list(job["results"])
     head = ["#", "scenario", "status", "seconds", "changed"] + \
-           [f"{n} [{units[n]}]" if units.get(n) else n for n in names] + ["failed checks", "saved case"]
+           [f"{n} [{_unit(job, n)}]" if _unit(job, n) else n for n in names] + ["failed checks", "saved case"]
     table = []
     for r in rows:
         failed = "; ".join(f"{c.name}: {c.detail}" for c in r["checks"] if not c.passed)
@@ -362,6 +464,8 @@ def _write_outputs(job, rows, run_dir, log):
 
     with open(os.path.join(run_dir, "results.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
+        for k, v in basis.items():
+            w.writerow([f"# {k}", v])
         w.writerow(head)
         w.writerows(table)
 
@@ -382,6 +486,14 @@ def _write_outputs(job, rows, run_dir, log):
         for col in ws.columns:
             ws.column_dimensions[col[0].column_letter].width = min(45, max(10, max(len(str(c.value or "")) for c in col) + 2))
         ws.freeze_panes = "C2"
+        wb2 = wb.create_sheet("model and plant", 0)
+        wb2.append(["item", "value"])
+        for c in wb2[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="1F4E79")
+        for k, v in basis.items():
+            wb2.append([k, v])
+        wb2.column_dimensions["A"].width, wb2.column_dimensions["B"].width = 28, 60
         wb.save(os.path.join(run_dir, "results.xlsx"))
     except ImportError:
         log("openpyxl not installed, results.xlsx skipped (results.csv has the same data)")
@@ -393,18 +505,23 @@ def _write_outputs(job, rows, run_dir, log):
     trs = "".join(
         "<tr class='{}'>".format("pass" if t[2] == "PASS" else "fail") + "".join(f"<td>{fmt(v)}</td>" for v in t) + "</tr>"
         for t in table)
+    basis_rows = "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(str(v))}</td></tr>" for k, v in basis.items())
     page = f"""<!doctype html><meta charset="utf-8"><title>{html.escape(job['job']['name'])}</title>
-<style>body{{font-family:Segoe UI,Arial;margin:24px;color:#252423}} h1{{font-size:20px}}
+<style>body{{font-family:Segoe UI,Arial;margin:24px;color:#252423}} h1{{font-size:20px}} h2{{font-size:15px;margin-top:22px}}
 .kpi{{display:inline-block;padding:10px 16px;margin-right:10px;border-radius:6px;background:#F3F2F1}}
-.kpi b{{font-size:22px;display:block}} table{{border-collapse:collapse;font-size:12px;margin-top:16px}}
+.kpi b{{font-size:22px;display:block}} table{{border-collapse:collapse;font-size:12px;margin-top:8px}}
 td,th{{border:1px solid #E1DFDD;padding:4px 8px;text-align:right}} th{{background:#1F4E79;color:#fff}}
+table.basis td{{text-align:left}}
 td:nth-child(2),td:nth-child(5),td:nth-last-child(-n+2){{text-align:left}}
 tr.fail td:nth-child(3){{background:#F8CBAD;font-weight:bold}} tr.pass td:nth-child(3){{background:#C6EFCE}}</style>
 <h1>{html.escape(job['job']['name'])}</h1>
 <p>App: {job['job']['app']} &middot; Case: {html.escape(job['job']['case'])} &middot; {dt.datetime.now():%Y-%m-%d %H:%M}</p>
 <div class="kpi"><b>{len(rows)}</b>runs</div><div class="kpi"><b>{len(rows) - n_fail}</b>pass</div>
 <div class="kpi"><b>{n_fail}</b>fail</div>
+<h2>Results</h2>
 <table><tr>{''.join(f'<th>{html.escape(h)}</th>' for h in head)}</tr>{trs}</table>
-<p>Full detail for every run, including each input change and each check, is in run_log.txt.</p>"""
+<h2>Model and plant basis used for every run</h2>
+<table class="basis">{basis_rows}</table>
+<p>Full detail for every run, including each change and each check, is in run_log.txt.</p>"""
     with open(os.path.join(run_dir, "summary.html"), "w", encoding="utf-8") as f:
         f.write(page)

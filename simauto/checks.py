@@ -7,11 +7,11 @@ FAIL if any check fails, so a problem is visible in the first column of the resu
 
 Built-in checks (always on):
     solver converged         the connector's run status (Aspen Plus run summary, HYSYS columns)
-    inputs applied           every input read back from the simulator equals what was asked for
+    plant values applied     every SET plant value read back from the simulator equals the job file
     results present          no requested result came back empty
 
 Checks from the job file:
-    [[checks]]  any formula that must be true, e.g. "abs(co2_balance_pct) < 1"
+    [[checks]]  any formula that must be true, e.g. "abs(co2_balance) < 1"
     [reference] compare results with known good values within a tolerance (a regression test)
 """
 
@@ -36,13 +36,17 @@ def converged(status) -> CheckResult:
     return CheckResult("solver converged", status.ok, "; ".join(status.messages))
 
 
-def inputs_applied(applied: dict, rel_tol: float = 1e-6) -> CheckResult:
-    """``applied`` maps input name -> (requested, read_back) in the simulator's own units."""
+def plant_applied(applied: dict, rel_tol: float = 1e-4) -> CheckResult:
+    """``applied`` maps plant value name -> (asked, read back), both in job-file units."""
     bad = []
     for name, (want, got) in applied.items():
-        if got is None or abs(got - want) > rel_tol * max(1.0, abs(want)):
-            bad.append(f"{name}: asked {want:g}, simulator holds {got}")
-    return CheckResult("inputs applied", not bad, "; ".join(bad))
+        if isinstance(want, str) or isinstance(got, str) or got is None:
+            ok = (want or None) == (got or None)  # "" and None both mean empty
+        else:
+            ok = abs(got - want) <= rel_tol * max(1.0, abs(want))
+        if not ok:
+            bad.append(f"{name}: asked {want!r}, the case holds {got!r}")
+    return CheckResult("plant values applied", not bad, "; ".join(bad))
 
 
 def results_present(values: dict, names) -> CheckResult:

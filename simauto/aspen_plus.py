@@ -102,7 +102,8 @@ class AspenPlusCase:
         """Write ``value`` to ``path`` and return (old, new).
 
         The new value is read back from Aspen Plus, not assumed. If Aspen rejects or rounds the value,
-        you see it in the log instead of finding out later from a strange result.
+        you see it in the log instead of finding out later from a strange result. Text values such as
+        "TEMP" (an option) are written as they are; an empty text "" switches a specification off.
         """
         node = self._node(path)
         old = node.Value
@@ -165,11 +166,13 @@ class AspenPlusCase:
         return out
 
     # ------------------------------------------------------------------ discovery, saving, closing
-    def inventory(self) -> dict:
-        """List block and stream names, used by ``python -m simauto inspect``."""
+    def model(self) -> dict:
+        """The property method and component list of the case, for the MODEL check."""
         tree = self.doc.Tree
-        names = lambda p: [e.Name for e in tree.FindNode(p).Elements] if tree.FindNode(p) is not None else []
-        return {"blocks": names(r"\Data\Blocks"), "streams": names(r"\Data\Streams")}
+        method = tree.FindNode(r"\Data\Properties\Specifications\Input\GOPSETNAME")
+        comps = tree.FindNode(r"\Data\Components\Specifications\Input\TYPE")
+        return {"property_package": method.Value if method is not None else None,
+                "components": [e.Name for e in comps.Elements] if comps is not None else []}
 
     def save_as(self, path: str):
         """Save a copy. .bkp is written with Export (portable); .apw with SaveAs."""

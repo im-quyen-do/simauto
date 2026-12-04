@@ -1,0 +1,323 @@
+# =====================================================================================
+#  MEA CO2 CAPTURE (post-combustion CCS) IN ASPEN HYSYS  -  simauto job file
+#
+#  This one file holds the whole study. Read it from top to bottom:
+#    1. MODEL     the property package and components. Checked, never changed.
+#    2. PLANT     every design value of the capture plant: set by the tool, or checked.
+#    3. STUDY     what to run: single cases, a sweep, or a target such as 90 % capture.
+#    4. RESULTS   what to report, and the rules every run must pass.
+#    5. WHERE     where each plant value lives inside HYSYS. You rarely need to touch it.
+#
+#  The plant names and units are the same as in ccs_aspenplus.toml, so the two result
+#  tables line up column by column.
+#
+#  Test the file (takes seconds):  python -m simauto check examples\ccs_hysys.toml
+#  Run the study:                  python -m simauto run   examples\ccs_hysys.toml
+# =====================================================================================
+
+[job]
+name       = "MEA capture - HYSYS"
+app        = "hysys"
+# Your copy of AspenTech's example "CO2 capture from natural gas power plant using MEA.hsc"
+# (in ...\Aspen HYSYS V15.0\Samples\Sustainability\Carbon Capture\), with the three
+# changes marked CHECK in section 2 made once in HYSYS. HYSYS does not let a script change
+# the makeup block, so those values are checked instead of set.
+case       = "cases/MEA capture - HYSYS.hsc"     # relative to this file; the tool works on a copy
+output_dir = "runs"
+timeout_s  = 900
+visible    = true
+save_cases = false
+
+
+# =====================================================================================
+#  1. MODEL  (checked before anything runs; change it in HYSYS, not here)
+# =====================================================================================
+[model]
+property_package = "Acid Gas - Chemical Solvents"     # HYSYS's own package for amine treating
+components       = ["MEAmine", "H2O", "CO2", "Nitrogen", "Oxygen"]
+
+
+# =====================================================================================
+#  2. PLANT  (SET = written into the case before every run; CHECK = read and compared)
+# =====================================================================================
+# A CHECK value that differs from the case by more than its tolerance stops the job before
+# any run, and the message says where to change it in HYSYS.
+[plant]
+# --- Flue gas from a natural gas combined-cycle power plant, after cooling
+flue_gas_flow          = 3000      # t/h, wet        CHECK  (stream Dry Flue Gas, molar flow)
+flue_gas_temperature   = 50        # C               SET
+flue_gas_pressure      = 108       # kPa             SET
+flue_gas_co2           = 2.5       # mol %           CHECK  (stream Dry Flue Gas, composition)
+flue_gas_h2o           = 11.5      # mol %           CHECK  (added by the Saturator)
+flue_gas_o2            = 16.2      # mol %           CHECK
+flue_gas_n2            = 69.8      # mol %           CHECK
+
+# --- Lean solvent (30 wt% MEA in water) going to the top of the absorber
+lean_solvent_flow      = 1800      # t/h             CHECK  (MAKEUP-100, total flow)
+lean_solvent_temp      = 37        # C               CHECK  (Cooler outlet)
+solvent_mea            = 30        # wt% MEA         CHECK  (MAKEUP-100, amine mass %)
+
+# --- Absorber
+absorber_pressure      = 100       # kPa, top        CHECK
+
+# --- Rich/lean heat exchanger
+rich_solvent_temp      = 70        # C               CHECK  (E-100)
+
+# --- Stripper
+stripper_pressure      = 100       # kPa, top        CHECK
+condenser_temperature  = 35        # C               SET    (column specification)
+reboiler_duty          = 164.9     # MW              SET    (column specification)
+
+# Not readable by script, so set in HYSYS and listed here for the record:
+#   packing: Absorber and Stripper > Internals (AspenTech's file: stripper 25 m Mellapak 250Y)
+#   reflux ratio: the 0.25 specification is not active in this rate-based column; the result
+#                 "reflux_ratio_actual" shows what HYSYS uses.
+# Wash water at the absorber top is the condensate from the stripper (no number to set).
+
+
+# =====================================================================================
+#  3. STUDY  (what to run)
+# =====================================================================================
+[[scenario]]
+name = "base case"
+
+[[scenario]]
+name = "less reboiler heat"
+set  = { reboiler_duty = 160 }
+
+[[scenario]]
+name = "more reboiler heat"
+set  = { reboiler_duty = 175 }
+
+# Or run one plant value over a list of numbers (only SET values can change):
+# [sweep]
+# value  = "condenser_temperature"
+# values = [30, 35, 40]
+
+[goal]
+change    = "reboiler_duty"
+until     = "capture"
+equals    = 90.0
+tolerance = 0.05
+start     = [162, 168]          # two first guesses, MW
+max_runs  = 8
+
+
+# =====================================================================================
+#  4. RESULTS  (what to report) and CHECKS (what a good run looks like)
+# =====================================================================================
+# HYSYS addresses are short text, explained at the top of simauto/hysys.py.
+# Text in [brackets] is the unit HYSYS reports in.
+[results.co2_in]
+path  = "stream:Flue Gas.compmassflow:CO2[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[results.co2_out]
+path  = "stream:Clean Gas.compmassflow:CO2[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[results.co2_product]
+path  = "stream:Distill8.compmassflow:CO2[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[results.qr]
+path  = "energy:QR[kW]"
+scale = 0.001
+unit  = "MW"
+
+[results.qc]
+path  = "energy:QC[kW]"
+scale = 0.001
+unit  = "MW"
+
+[results.t_reboiler]
+path = "stream:Bottom1.Temperature[C]"
+unit = "C"
+
+[results.lean_x_co2]
+path = "stream:Lean Solvent.molefrac:CO2"
+
+[results.lean_x_mea]
+path = "stream:Lean Solvent.molefrac:MEAmine"
+
+[results.rich_x_co2]
+path = "stream:Rich Solvent1.molefrac:CO2"
+
+[results.rich_x_mea]
+path = "stream:Rich Solvent1.molefrac:MEAmine"
+
+[results.mea_strength]
+path  = "stream:Lean Solvent.massfrac:MEAmine"
+scale = 100
+unit  = "wt% MEA"
+
+[results.co2_purity]
+path  = "stream:Distill8.molefrac:CO2"
+scale = 100
+unit  = "mol %"
+
+[results.reflux_ratio_actual]
+path = "column:Stripper.reflux_ratio"
+
+[results.wash_water]
+path  = "stream:Distilled water.MassFlow[kg/h]"
+scale = 0.001
+unit  = "t/h"
+
+[results.capture]
+formula = "100 * (co2_in - co2_out) / co2_in"
+unit    = "%"
+
+[results.specific_duty]
+formula = "qr * 3.6 / co2_product"
+unit    = "GJ/t CO2"
+
+[results.lean_loading]
+formula = "lean_x_co2 / lean_x_mea"
+unit    = "mol CO2/mol MEA"
+
+[results.rich_loading]
+formula = "rich_x_co2 / rich_x_mea"
+unit    = "mol CO2/mol MEA"
+
+[results.co2_balance]
+formula = "100 * (co2_in - co2_out - co2_product) / co2_in"
+unit    = "% of CO2 in"
+
+[[checks]]
+name    = "CO2 balance closes within 1 %"
+formula = "abs(co2_balance) < 1"
+
+[[checks]]
+name    = "capture between 0 and 100 %"
+formula = "0 < capture <= 100"
+
+[[checks]]
+name    = "reboiler temperature normal for 30 wt% MEA (95-125 C)"
+formula = "95 < t_reboiler < 125"
+
+[[checks]]
+name    = "reboiler duty in the case equals the duty asked for (catches unit mistakes)"
+formula = "abs(qr - reboiler_duty) < 0.01 * reboiler_duty"
+
+[[checks]]
+name    = "solvent loses CO2 in the stripper (lean loading below rich loading)"
+formula = "lean_loading < rich_loading"
+
+[[checks]]
+name    = "solvent strength stays at 30 +/- 1 wt% MEA"
+formula = "abs(mea_strength - 30) < 1"
+
+[[checks]]
+name    = "condensate exists for the wash water"
+formula = "wash_water > 0"
+
+[reference]
+tolerance_pct = 0.5
+values."base case" = { qr = 164.88, capture = 90.02 }
+
+
+# =====================================================================================
+#  5. WHERE  (where each plant value lives in HYSYS)
+# =====================================================================================
+#   path     HYSYS address (see simauto/hysys.py)
+#   scale    value in this file = value in HYSYS x scale
+#   how      "set" (default) or "check"
+#   tol_pct  for "check": allowed difference in percent
+#   fix      for "check": where to change it in HYSYS if it differs
+[where.flue_gas_flow]
+path    = "stream:Flue Gas.MassFlow[kg/h]"
+scale   = 0.001
+how     = "check"
+tol_pct = 1
+fix     = "change the molar flow of stream Dry Flue Gas (95130 kmol/h gives 3000 t/h wet)"
+
+[where.flue_gas_temperature]
+path = "stream:Dry Flue Gas.Temperature[C]"
+min  = 30
+max  = 80
+
+[where.flue_gas_pressure]
+path = "stream:Dry Flue Gas.Pressure[kPa]"
+min  = 100
+max  = 150
+
+[where.flue_gas_co2]
+path    = "stream:Flue Gas.molefrac:CO2"
+scale   = 100
+how     = "check"
+tol_pct = 1
+fix     = "set the composition of stream Dry Flue Gas (dry basis: CO2 2.825, O2 18.305, N2 78.87 mol %)"
+
+[where.flue_gas_h2o]
+path    = "stream:Flue Gas.molefrac:H2O"
+scale   = 100
+how     = "check"
+tol_pct = 1
+fix     = "the Saturator adds the water; check its feed and stream Dry Flue Gas"
+
+[where.flue_gas_o2]
+path    = "stream:Flue Gas.molefrac:Oxygen"
+scale   = 100
+how     = "check"
+tol_pct = 1
+fix     = "set the composition of stream Dry Flue Gas"
+
+[where.flue_gas_n2]
+path    = "stream:Flue Gas.molefrac:Nitrogen"
+scale   = 100
+how     = "check"
+tol_pct = 1
+fix     = "set the composition of stream Dry Flue Gas"
+
+[where.lean_solvent_flow]
+path    = "stream:Lean Solvent.MassFlow[kg/h]"
+scale   = 0.001
+how     = "check"
+tol_pct = 0.5
+fix     = "MAKEUP-100 > Parameters > Total flow (AspenTech's file has 1903 t/h)"
+
+[where.lean_solvent_temp]
+path    = "stream:Lean Solvent.Temperature[C]"
+how     = "check"
+tol_pct = 1
+fix     = "Cooler outlet temperature"
+
+[where.solvent_mea]
+path    = "stream:Lean Solvent.massfrac:MEAmine"
+scale   = 100
+how     = "check"
+tol_pct = 1
+fix     = "MAKEUP-100 > Parameters > amine mass %"
+
+[where.absorber_pressure]
+path    = "stream:Clean Gas.Pressure[kPa]"
+how     = "check"
+tol_pct = 1
+fix     = "Absorber > Parameters > top stage pressure"
+
+[where.rich_solvent_temp]
+path    = "stream:Rich Solvent3.Temperature[C]"
+how     = "check"
+tol_pct = 1
+fix     = "E-100 outlet temperature of Rich Solvent3"
+
+[where.stripper_pressure]
+path    = "stream:Distill8.Pressure[kPa]"
+how     = "check"
+tol_pct = 1
+fix     = "Stripper > Parameters > condenser pressure"
+
+[where.condenser_temperature]
+path = "spec:Stripper/Temperature"          # HYSYS keeps this specification in C
+min  = 20
+max  = 60
+
+[where.reboiler_duty]
+path  = "spec:Stripper/Duty"                # kW inside HYSYS; this file uses MW
+scale = 0.001
+min   = 120
+max   = 260
